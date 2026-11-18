@@ -20,9 +20,6 @@ TODOS:
 [ ] Init cascades upon screenspace rather than rays and merge upwards.
 [ ] Investigate light leaking near pillars without shadow fix
 
-BUGS:
-[ ] Convergence is just pretty damn slow currently. Make it so that lower cascades use higher cascade values if they don't have enough info?
-
 Split into two caches. Also measure ray divergence and use that to stochastically reduce ray count.
 */
 

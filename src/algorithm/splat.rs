@@ -41,6 +41,7 @@ impl SplatData {
                 address: SamplerAddress::Edge,
             },
         );
+        BINDLESS.update();
         Self {
             radiance: DEVICE.create_buffer::<Vec4<f32>>(core.num_pixels() as usize),
             depth: DEVICE.create_buffer::<f32>(core.num_pixels() as usize),

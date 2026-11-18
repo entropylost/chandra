@@ -1,12 +1,14 @@
 use std::f32::consts::TAU;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use keter::bindless::Tex3dHandle;
 use keter::lang::types::vector::Mat3;
+use keter::runtime::{AsKernelArg, KernelArg};
 use yesod::direction::OctahedralEncoder;
 use yesod::rand::pcg3df;
 use yesod::shapes::intersect_aabb;
-use yesod::utils::{cross_matrix, dispatch0_blocking, outer_product_3, spherical_fibonacci};
+use yesod::utils::{cross_matrix, outer_product_3, spherical_fibonacci};
 
 use super::*;
 use crate::utils::{draw_sphere, from_linear_expr, index_to_corner};
@@ -21,6 +23,7 @@ pub struct DdgiConfig {
     pub hysteresis: f32,
     pub shadow_bias: f32,
     pub max_distance: f32,
+    pub multibounce: bool,
 }
 impl Default for DdgiConfig {
     fn default() -> Self {
@@ -34,6 +37,7 @@ impl Default for DdgiConfig {
             hysteresis: 0.97,
             shadow_bias: 0.3,
             max_distance: 10000.0,
+            multibounce: false,
         }
     }
 }
@@ -88,8 +92,13 @@ pub struct DdgiData {
     pub irradiance: Tex3dHandle<Radiance>,
     pub distance: Tex3dHandle<Vec2<f32>>,
     pub probe_used: Tex3d<bool>,
+    // Set by `query_irradiance` and merged into `probe_used` at the start of `trace_rays`,
+    // so probes marked mid-trace (from multibounce) aren't splatted from untraced rays.
+    pub probe_requested: Tex3d<bool>,
     pub num_probes_used: Singleton<u32>,
     config: DdgiConfig,
+    // Kernels are cached per instance, since they capture its buffers and config.
+    id: u32,
 }
 impl Deref for DdgiData {
     type Target = DdgiConfig;
@@ -97,6 +106,8 @@ impl Deref for DdgiData {
         &self.config
     }
 }
+static NEXT_ID: AtomicU32 = AtomicU32::new(0);
+
 impl DdgiData {
     pub fn new(config: DdgiConfig) -> Self {
         let ray_data =
@@ -146,6 +157,13 @@ impl DdgiData {
             config.probe_dims.z,
             1,
         );
+        let probe_requested = DEVICE.create_tex3d::<bool>(
+            PixelStorage::Byte1,
+            config.probe_dims.x,
+            config.probe_dims.y,
+            config.probe_dims.z,
+            1,
+        );
         Self {
             config,
             ray_data,
@@ -153,11 +171,24 @@ impl DdgiData {
             irradiance,
             distance,
             probe_used,
+            probe_requested,
             num_probes_used: Singleton::new(0),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         }
     }
+    fn dispatch0<T: Fn()>(&self, x: T, size: [u32; 3]) -> Command<'static, 'static> {
+        memo(self.id, || DEVICE.create_kernel_async::<fn()>(&x)).dispatch_async(size)
+    }
+    fn dispatch1<S0: KernelArg + AsKernelArg<Output = S0> + 'static, T: Fn(S0::Parameter)>(
+        &self,
+        x: T,
+        size: [u32; 3],
+        arg0: S0,
+    ) -> Command<'static, 'static> {
+        memo(self.id, || DEVICE.create_kernel_async::<fn(S0)>(&x)).dispatch_async(size, &arg0)
+    }
     pub fn draw_probes(&self, core: &CoreData, target: &Tex2d<Vec4<f32>>) -> NodeConfigs<'static> {
-        dispatch0(
+        self.dispatch0(
             track!(|| {
                 let probe = dispatch_id();
                 let probe_pos =
@@ -240,7 +271,7 @@ impl DdgiData {
                 let adj_probe_offset = index_to_corner(i);
                 let adj_probe = base_probe + adj_probe_offset;
 
-                self.probe_used.write(adj_probe, true);
+                self.probe_requested.write(adj_probe, true);
 
                 let adj_probe_pos =
                     self.probe_to_world(adj_probe.cast_f32()) + self.probe_offsets.read(adj_probe);
@@ -285,8 +316,20 @@ impl DdgiData {
         let irradiance = total_irradiance.xyz() / total_irradiance.w;
         irradiance.sqr()
     }
+    fn update_probes_used(&self) -> NodeConfigs<'static> {
+        self.dispatch0(
+            track!(|| {
+                if self.probe_requested.read(dispatch_id()) {
+                    self.probe_used.write(dispatch_id(), true);
+                    self.probe_requested.write(dispatch_id(), false);
+                }
+            }),
+            self.probe_dims.into(),
+        )
+        .debug("DDGI Update Probes Used")
+    }
     pub fn trace_rays(&self, core: &CoreData, tick: u32) -> NodeConfigs<'static> {
-        dispatch1(
+        let trace = self.dispatch1(
             track!(|tick| {
                 let probe_index = dispatch_id().x;
                 if !self
@@ -320,8 +363,14 @@ impl DdgiData {
                         Vec3::splat_expr(0.0)
                     } else {
                         let hit_pos = origin + dir * hit.committed_ray_t;
-                        core.get_emission(None, hit_pos, hit, dir)
-                        // + self.query_irradiance(hit_pos, normal, -dir) * core.world.get_diffuse(hit)
+                        let emission = core.get_emission(None, hit_pos, hit, dir);
+                        if self.multibounce {
+                            emission
+                                + self.query_irradiance(hit_pos, normal, -dir)
+                                    * core.world.get_diffuse(hit)
+                        } else {
+                            emission
+                        }
                     };
                     let distance = if hit_backface {
                         0.2 * hit.committed_ray_t
@@ -341,10 +390,11 @@ impl DdgiData {
             [self.num_probes(), self.rays_per_probe, 1],
             tick,
         )
-        .debug("DDGI Trace Rays")
+        .debug("DDGI Trace Rays");
+        (self.update_probes_used(), trace).chain()
     }
     pub fn splat_irradiance(&self) -> NodeConfigs<'static> {
-        dispatch0(
+        self.dispatch0(
             track!(|| {
                 set_block_size([1, 8, 8]);
                 let probe_index = dispatch_id().x;
@@ -382,7 +432,7 @@ impl DdgiData {
         .debug("DDGI Splat Irradiance")
     }
     pub fn splat_distance(&self) -> NodeConfigs<'static> {
-        dispatch0(
+        self.dispatch0(
             track!(|| {
                 set_block_size([1, 8, 8]);
                 let probe_index = dispatch_id().x;
@@ -423,7 +473,7 @@ impl DdgiData {
     }
     pub fn copy_borders(&self) -> NodeConfigs<'static> {
         (
-            dispatch0(
+            self.dispatch0(
                 track!(|| {
                     set_block_size([1, 8, 4]);
                     self.copy_borders_raw(false);
@@ -431,7 +481,7 @@ impl DdgiData {
                 [self.num_probes(), self.irradiance_resolution, 4],
             )
             .debug("DDGI Copy Irradiance Borders"),
-            dispatch0(
+            self.dispatch0(
                 track!(|| {
                     set_block_size([1, 16, 4]);
                     self.copy_borders_raw(true);
@@ -439,7 +489,7 @@ impl DdgiData {
                 [self.num_probes(), self.distance_resolution, 4],
             )
             .debug("DDGI Copy Distance Borders"),
-            dispatch0(
+            self.dispatch0(
                 track!(|| {
                     set_block_size([8, 4, 1]);
                     let probe_index = dispatch_id().x;
@@ -519,7 +569,7 @@ impl DdgiData {
     }
     #[tracked]
     pub fn adjust_probe_offsets(&self) -> NodeConfigs<'static> {
-        dispatch0(
+        self.dispatch0(
             track!(|| {
                 let backface_count = 0_u32.var();
                 let closest_backface_dir = Vec3::splat(0.0_f32).var();
@@ -587,15 +637,16 @@ impl DdgiData {
         .debug("DDGI Adjust Probe Offsets")
     }
     pub fn calc_probes_used(&self) -> u32 {
-        dispatch0_blocking(
+        DEVICE.default_stream().scope().submit([self.dispatch0(
             track!(|| {
-                if self.probe_used.read(dispatch_id()) {
+                if self.probe_used.read(dispatch_id()) || self.probe_requested.read(dispatch_id()) {
                     self.num_probes_used.atomic().fetch_add(1);
                 }
                 self.probe_used.write(dispatch_id(), false);
+                self.probe_requested.write(dispatch_id(), false);
             }),
             self.probe_dims.into(),
-        );
+        )]);
         let res = self.num_probes_used.read_blocking();
         self.num_probes_used.write_host(0).execute_blocking();
         res

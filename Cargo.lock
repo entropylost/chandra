@@ -262,7 +262,6 @@ dependencies = [
  "cexpr",
  "clang-sys",
  "log",
- "prettyplease 0.3.0",
  "proc-macro2",
  "quote",
  "regex",
@@ -1718,7 +1717,7 @@ name = "luisa_compute_derive_impl"
 version = "0.1.1-alpha.1"
 source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#374e0b3d2e936f56ec93ad1a9021911b010ecb74"
 dependencies = [
- "prettyplease 0.2.34",
+ "prettyplease",
  "proc-macro2",
  "quote",
  "syn 2.0.99",
@@ -2480,16 +2479,6 @@ checksum = "6837b9e10d61f45f987d50808f83d1ee3d206c66acf650c3e4ae2e1f6ddedf55"
 dependencies = [
  "proc-macro2",
  "syn 2.0.99",
-]
-
-[[package]]
-name = "prettyplease"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
-dependencies = [
- "proc-macro2",
- "syn 3.0.9",
 ]
 
 [[package]]

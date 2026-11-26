@@ -240,9 +240,9 @@ fn draw_kernel(
         let color = if depth == 0.0 {
             core.get_environment(ray_dir)
         } else {
-            let world_pos = view.pos + ray_dir * depth;
             let pixel_index = core.pixel_to_linear(pixel);
             let hit = core.hit.read(pixel_index);
+            let world_pos = core.world.get_position(hit);
             let surface = Surface {
                 pixel,
                 pixel_index,

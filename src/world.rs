@@ -9,7 +9,7 @@ use keter::lang::types::vector::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use keter::rtx::{
     Aabb, Accel, AccelBuildRequest, AccelOption, AccelTraceOptions, AccelUsageHint, CommittedHit,
-    Ray, SurfaceHit,
+    Ray, SurfaceHit, TriangleInterpolate
 };
 use tobj::LoadOptions;
 use yesod::shapes::dda;
@@ -175,6 +175,17 @@ impl TriangleWorld {
     #[tracked]
     pub fn trace(&self, ray_start: Expr<Vec3<f32>>, ray_dir: Expr<Vec3<f32>>) -> Expr<SurfaceHit> {
         self.trace_segment(ray_start, ray_dir, Vec2::expr(0.0, f32::INFINITY))
+    }
+
+    // using origin + dir * t causes a lot of error because ☆floating point☆ so this is necessary for figuring out where to start next rays.
+    #[tracked]
+    pub fn get_position(&self, hit: Expr<SurfaceHit>) -> Expr<Vec3<f32>> {
+        let offsets = self.offsets.read(hit.inst);
+        let triangle = self.indices.read(offsets[0] + hit.prim);
+        let positions: [_; 3] = std::array::from_fn(|i| {
+            Expr::<Vec3<f32>>::from(self.positions.read(triangle[i as u32] + offsets[1]))
+        });
+        hit.interpolate(positions[0], positions[1], positions[2])
     }
 
     #[tracked]

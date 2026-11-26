@@ -1,7 +1,7 @@
 use std::ops::AddAssign;
 use std::path::PathBuf;
 
-use keter::bindless::{BINDLESS, Tex2dHandle};
+use keter::bindless::{Tex2dHandle, BINDLESS};
 use keter::graph::NodeConfigs;
 use keter::lang::types::shared::Shared;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
@@ -60,6 +60,7 @@ pub struct CoreData {
     pub world: World,
     pub view: Singleton<View>,
     pub depth: Tex2dHandle<f32>,
+    pub world_pos: Tex2d<Vec3<f32>>,
     pub normal: Tex2d<Vec2<f32>>,
     pub hit: Buffer<Hit>,
 
@@ -127,6 +128,7 @@ impl CoreData {
             world,
             view: Singleton::new_uninit(),
             depth,
+            world_pos: DEVICE.create_tex2d::<Vec3<f32>>(PixelStorage::Float4, width, height, 1),
             normal: DEVICE.create_tex2d::<Vec2<f32>>(PixelStorage::Short2, width, height, 1),
             hit: DEVICE.create_buffer::<Hit>(width as usize * height as usize),
             sun_dir,
@@ -149,10 +151,12 @@ impl CoreData {
     pub fn get_emission(
         &self,
         rc: Option<&RcData>,
-        pos: Expr<Vec3<f32>>,
+        _pos: Expr<Vec3<f32>>,
         hit: Expr<Hit>,
         dir: Expr<Vec3<f32>>,
     ) -> Expr<Radiance> {
+        // Callers pass `origin + dir * t`, which is too imprecise to start a shadow ray from.
+        let pos = self.world.get_position(hit);
         let normal = self.world.get_normal_flat(hit, dir);
         let weight = normal.dot(self.sun_dir);
         let radiance = Vec3::splat(0.0_f32).var();
@@ -225,13 +229,10 @@ impl CoreData {
     }
     #[tracked]
     pub fn get_world_pos(&self, pixel: Expr<Vec2<u32>>) -> Expr<Vec3<f32>> {
-        let view = self.view.read();
-        let ray_dir = view.ray_dir(pixel.cast_f32() + 0.5).normalize();
-        let depth = self.depth.read(pixel);
-        if depth == 0.0 {
+        let output = self.world_pos.read(pixel);
+        if !output.x.is_finite() {
             return;
         }
-        let output = view.pos + ray_dir * depth;
         output
     }
     #[tracked]
@@ -263,12 +264,14 @@ impl CoreData {
                 let hit = self.world.trace(view.pos, ray_dir);
                 if hit.miss() {
                     self.depth.write(pixel, 0.0);
+                    self.world_pos.write(pixel, Vec3::splat(f32::INFINITY));
                     return;
                 }
                 self.depth.write(pixel, hit.committed_ray_t);
                 let normal = self.world.get_normal_flat(hit, ray_dir);
                 self.normal.write(pixel, SphericalEncoder::encode(normal));
                 self.hit.write(self.pixel_to_linear(pixel), hit);
+                self.world_pos.write(pixel, self.world.get_position(hit));
             }),
             self.screen_dispatch_size(),
         )

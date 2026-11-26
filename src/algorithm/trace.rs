@@ -195,7 +195,7 @@ impl TraceData {
                         Hit::invalid().expr()
                     } else {
                         Hit::from_comps_expr(HitComps {
-                            position: start + dir * hit.committed_ray_t,
+                            position: core.world.get_position(hit),
                             normal: core.world.get_normal_flat(hit, dir),
                             radiance,
                         })

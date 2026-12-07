@@ -421,12 +421,6 @@ impl RcData {
                         return;
                     }
 
-                    let fluence = if cascade >= ray.cascade {
-                        ray.radiance.extend(0.0)
-                    } else {
-                        Vec3::splat_expr(0.0_f32).extend(1.0)
-                    };
-
                     let node = self.cache.get(probe.shift_up(cascade));
 
                     if node.invalid() {
@@ -435,10 +429,20 @@ impl RcData {
                     }
 
                     let encoder = self.cache.get_encoder(cascade);
-                    self.cache.deposit(
-                        node.data_offset + encoder.grid_to_linear(encoder.quantize(ray.dir)),
-                        fluence,
-                    );
+                    let offset =
+                        node.data_offset + encoder.grid_to_linear(encoder.quantize(ray.dir));
+                    let total_fluence = self.cache.weighted_fluence.atomic_ref(offset);
+                    if cascade >= ray.cascade {
+                        // ray.radiance.extend(0.0)
+                        total_fluence.x.fetch_add(ray.radiance.x);
+                        total_fluence.y.fetch_add(ray.radiance.y);
+                        total_fluence.z.fetch_add(ray.radiance.z);
+                    } else {
+                        // Vec3::splat_expr(0.0_f32).extend(1.0)
+                        total_fluence.w.fetch_add(1.0);
+                    }
+                    self.cache.weights.atomic_ref(offset).fetch_add(1.0);
+
                     self.probe_quality.atomic_ref(node.index).fetch_add(1.0);
                 }
             }),

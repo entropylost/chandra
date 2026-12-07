@@ -9,7 +9,7 @@ use keter::lang::types::vector::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use keter::rtx::{
     Aabb, Accel, AccelBuildRequest, AccelOption, AccelTraceOptions, AccelUsageHint, CommittedHit,
-    Ray, SurfaceHit, TriangleInterpolate
+    Ray, SurfaceHit, TriangleInterpolate,
 };
 use tobj::LoadOptions;
 use yesod::shapes::dda;
@@ -185,6 +185,10 @@ impl TriangleWorld {
         let positions: [_; 3] = std::array::from_fn(|i| {
             Expr::<Vec3<f32>>::from(self.positions.read(triangle[i as u32] + offsets[1]))
         });
+        // Might have less errors?
+        // positions[0]
+        //     + hit.bary.x * (positions[1] - positions[0])
+        //     + hit.bary.y * (positions[2] - positions[0])
         hit.interpolate(positions[0], positions[1], positions[2])
     }
 

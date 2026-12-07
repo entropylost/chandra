@@ -103,7 +103,6 @@ DDGI lifecycle:
 Problem: DDGI currently blends irradiance into the previous one without tracking the total count, which means it slowly brightens over time.
 */
 
-
 #[cfg(feature = "trace")]
 const PROFILE_SECTIONS: &[&str] = &[
     "Compute G-Buffer",
@@ -171,8 +170,7 @@ fn main() {
         fov: 1.15,
     }
     .view();
-    let output =
-        DEVICE.create_tex2d::<Vec4<f32>>(PixelStorage::Float4, args.width, args.height, 1);
+    let output = DEVICE.create_tex2d::<Vec4<f32>>(PixelStorage::Float4, args.width, args.height, 1);
 
     let mut commands = CommandList::default();
     commands += core.view.write_host(view);
@@ -307,7 +305,9 @@ fn render_rc(
 
         rc.reset_table(&mut commands, false);
 
-        commands += rc.compute_average_position(core);
+        if args.mode == Mode::SparseRc {
+            commands += rc.compute_average_position(core);
+        }
 
         if split {
             commands += trace.reset();
@@ -394,8 +394,7 @@ fn render_rc(
                 let specular_radiance = rc.sample(s.world_pos, 3.expr(), specular_dir).var();
                 for i in (0..3).rev() {
                     let fluence = rc.cache.sample(s.world_pos, i.expr(), specular_dir);
-                    *specular_radiance =
-                        chandra::algorithm::rc::over(fluence, **specular_radiance);
+                    *specular_radiance = chandra::algorithm::rc::over(fluence, **specular_radiance);
                 }
                 if specular_radiance.is_finite().all() {
                     *result += specular_radiance;

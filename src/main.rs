@@ -421,7 +421,9 @@ fn main() {
 
             rc.reset_table(&mut commands, false);
 
-            commands += rc.compute_average_position(&core);
+            if normal_rc || splat_mode == 2 {
+                commands += rc.compute_average_position(&core);
+            }
 
             if normal_rc {
                 for c in 0..num_cascades {

@@ -1,7 +1,7 @@
 use std::ops::AddAssign;
 use std::path::PathBuf;
 
-use keter::bindless::{Tex2dHandle, BINDLESS};
+use keter::bindless::{BINDLESS, Tex2dHandle};
 use keter::graph::NodeConfigs;
 use keter::lang::types::shared::Shared;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};

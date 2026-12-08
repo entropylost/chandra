@@ -2,7 +2,8 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use keter::lang::functions::{
-    sync_block, thread_id, warp_active_count_bits, warp_prefix_count_bits, warp_read_lane_at,
+    sync_block, thread_id, warp_active_count_bits, warp_is_first_active_lane,
+    warp_prefix_count_bits, warp_read_first_active_lane, warp_read_lane_at,
 };
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -443,7 +444,27 @@ impl RcData {
                     }
                     self.cache.weights.atomic_ref(offset).fetch_add(1.0);
 
-                    self.probe_quality.atomic_ref(node.index).fetch_add(1.0);
+                    /*let fluence = if cascade >= ray.cascade {
+                        ray.radiance.extend(0.0)
+                    } else {
+                        Vec3::splat_expr(0.0_f32).extend(1.0)
+                    };
+                    self.cache.deposit(offset, fluence);*/
+
+                    // self.probe_quality.atomic_ref(node.index).fetch_add(1.0);
+                    // add the first value at a time. apparently this isn't automatically optimized?
+                    loop {
+                        let index = warp_read_first_active_lane(node.index);
+                        if node.index == index {
+                            let count = warp_active_count_bits(true);
+                            if warp_is_first_active_lane() {
+                                self.probe_quality
+                                    .atomic_ref(index)
+                                    .fetch_add(count.cast_f32());
+                            }
+                            break;
+                        }
+                    }
                 }
             }),
             [rays.len() as u32, 1, 1],

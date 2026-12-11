@@ -352,7 +352,6 @@ fn render_rc(
         commands += splat.shade_optimized_8(core, &rc);
     } else if rc.base_angular_resolution == 4 && rc.cm1_len == 0.0 {
         commands += splat.calculate_irradiance(&rc);
-        commands += splat.copy_irradiance_borders(&rc);
         commands += splat.shade_optimized_32(core, &rc);
     } else {
         commands.push(

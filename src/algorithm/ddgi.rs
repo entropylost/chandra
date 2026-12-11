@@ -329,68 +329,69 @@ impl DdgiData {
         .debug("DDGI Update Probes Used")
     }
     pub fn trace_rays(&self, core: &CoreData, tick: u32) -> NodeConfigs<'static> {
-        let trace = self.dispatch1(
-            track!(|tick| {
-                let probe_index = dispatch_id().x;
-                if !self
-                    .probe_used
-                    .read(from_linear_expr(probe_index, self.probe_dims))
-                {
-                    return;
-                }
-                let ray_index = dispatch_id().y;
-                let rand = pcg3df(Vec3::expr(probe_index, tick, 173));
-                let rot = random_rotation(rand);
-                let dir = rot * spherical_fibonacci(ray_index, self.rays_per_probe.expr());
-                let origin = self
-                    .probe_to_world(from_linear_expr(probe_index, self.probe_dims).cast_f32())
-                    + self
-                        .probe_offsets
-                        .read(from_linear_expr(probe_index, self.probe_dims));
-                let hit = core.world.trace(origin, dir);
-                let encoded_dir = OctahedralEncoder::encode(dir);
-                let ray = if hit.miss() {
-                    Ray::from_comps_expr(RayComps {
-                        dir: encoded_dir,
-                        distance: self.max_distance.expr(),
-                        hit_backface: false.expr(),
-                        radiance: core.get_environment(dir),
-                    })
-                } else {
-                    let normal = core.world.get_normal_oriented(hit);
-                    let hit_backface = normal.dot(dir) > 0.0;
-                    let radiance = if hit_backface {
-                        Vec3::splat_expr(0.0)
+        let trace = self
+            .dispatch1(
+                track!(|tick| {
+                    let probe_index = dispatch_id().x;
+                    if !self
+                        .probe_used
+                        .read(from_linear_expr(probe_index, self.probe_dims))
+                    {
+                        return;
+                    }
+                    let ray_index = dispatch_id().y;
+                    let rand = pcg3df(Vec3::expr(probe_index, tick, 173));
+                    let rot = random_rotation(rand);
+                    let dir = rot * spherical_fibonacci(ray_index, self.rays_per_probe.expr());
+                    let origin = self
+                        .probe_to_world(from_linear_expr(probe_index, self.probe_dims).cast_f32())
+                        + self
+                            .probe_offsets
+                            .read(from_linear_expr(probe_index, self.probe_dims));
+                    let hit = core.world.trace(origin, dir);
+                    let encoded_dir = OctahedralEncoder::encode(dir);
+                    let ray = if hit.miss() {
+                        Ray::from_comps_expr(RayComps {
+                            dir: encoded_dir,
+                            distance: self.max_distance.expr(),
+                            hit_backface: false.expr(),
+                            radiance: core.get_environment(dir),
+                        })
                     } else {
-                        let hit_pos = origin + dir * hit.committed_ray_t;
-                        let emission = core.get_emission(None, hit_pos, hit, dir);
-                        if self.multibounce {
-                            emission
-                                + self.query_irradiance(hit_pos, normal, -dir)
-                                    * core.world.get_diffuse(hit)
+                        let normal = core.world.get_normal_oriented(hit);
+                        let hit_backface = normal.dot(dir) > 0.0;
+                        let radiance = if hit_backface {
+                            Vec3::splat_expr(0.0)
                         } else {
-                            emission
-                        }
+                            let hit_pos = origin + dir * hit.committed_ray_t;
+                            let emission = core.get_emission(None, hit_pos, hit, dir);
+                            if self.multibounce {
+                                emission
+                                    + self.query_irradiance(hit_pos, normal, -dir)
+                                        * core.world.get_diffuse(hit)
+                            } else {
+                                emission
+                            }
+                        };
+                        let distance = if hit_backface {
+                            0.2 * hit.committed_ray_t
+                        } else {
+                            hit.committed_ray_t
+                        };
+                        Ray::from_comps_expr(RayComps {
+                            dir: encoded_dir,
+                            distance,
+                            hit_backface,
+                            radiance,
+                        })
                     };
-                    let distance = if hit_backface {
-                        0.2 * hit.committed_ray_t
-                    } else {
-                        hit.committed_ray_t
-                    };
-                    Ray::from_comps_expr(RayComps {
-                        dir: encoded_dir,
-                        distance,
-                        hit_backface,
-                        radiance,
-                    })
-                };
-                self.ray_data
-                    .write(probe_index * self.rays_per_probe + ray_index, ray);
-            }),
-            [self.num_probes(), self.rays_per_probe, 1],
-            tick,
-        )
-        .debug("DDGI Trace Rays");
+                    self.ray_data
+                        .write(probe_index * self.rays_per_probe + ray_index, ray);
+                }),
+                [self.num_probes(), self.rays_per_probe, 1],
+                tick,
+            )
+            .debug("DDGI Trace Rays");
         (self.update_probes_used(), trace).chain()
     }
     pub fn splat_irradiance(&self) -> NodeConfigs<'static> {
@@ -500,7 +501,7 @@ impl DdgiData {
                     let corner = Vec2::expr(dispatch_id().y % 2, dispatch_id().y / 2);
                     // Irradiance
                     let write_pos = corner * (self.irradiance_resolution + 1);
-                    let read_pos = (1 - corner) * (self.irradiance_resolution) + 1;
+                    let read_pos = (1 - corner) * (self.irradiance_resolution - 1) + 1;
                     let value = self
                         .irradiance
                         .read(probe_pos * self.probe_irradiance_size() + read_pos.extend(0));
@@ -510,7 +511,7 @@ impl DdgiData {
                     );
                     // Distance
                     let write_pos = corner * (self.distance_resolution + 1);
-                    let read_pos = (1 - corner) * (self.distance_resolution) + 1;
+                    let read_pos = (1 - corner) * (self.distance_resolution - 1) + 1;
                     let value = self
                         .distance
                         .read(probe_pos * self.probe_distance_size() + read_pos.extend(0));
@@ -546,7 +547,7 @@ impl DdgiData {
         let texture_offset = probe_pos * size;
 
         let write_index = dispatch_id().y + 1;
-        let read_index = res + 2 - write_index;
+        let read_index = res + 1 - write_index;
         let side = dispatch_id().z;
         let near = side % 2 == 0;
         let write_pos = Vec2::expr(

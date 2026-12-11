@@ -132,7 +132,7 @@ impl SplatData {
                     let texture_offset = probe_pos * size;
 
                     let write_index = dispatch_id().y + 1;
-                    let read_index = res + 2 - write_index;
+                    let read_index = res + 1 - write_index;
                     let side = dispatch_id().z;
                     let near = side % 2 == 0;
                     let write_pos = Vec2::expr(
@@ -161,7 +161,7 @@ impl SplatData {
                     let corner = Vec2::expr(dispatch_id().y % 2, dispatch_id().y / 2);
                     // Irradiance
                     let write_pos = corner * (self.irradiance_resolution + 1);
-                    let read_pos = (1 - corner) * (self.irradiance_resolution) + 1;
+                    let read_pos = (1 - corner) * (self.irradiance_resolution - 1) + 1;
                     let value = self
                         .irradiance
                         .read(probe_pos * self.irradiance_size() + read_pos);

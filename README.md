@@ -2,6 +2,17 @@
 
 Chandra is an implementation of [Split Radiance Cascades](https://arxiv.org/abs/2607.20384); a 3D global illumination method utilizing sparse (hashmap-based) Radiance Cascades and ray splitting to reduce ray count. For more details, see [the paper](https://arxiv.org/abs/2607.20384).
 
+## Setup Instructions
+
+```
+git clone https://github.com/entropylost/chandra
+git clone https://github.com/entropylost/sefirot
+cd chandra
+cargo b --release
+```
+
+**Important:** Chandra needs [sefirot](https://github.com/entropylost/sefirot) to be in a sibling directory to build.
+
 File tree (`src/`):
 - `algorithm/rc.rs`: Implementation of merging and ray splitting for Split RC.
 - `algorithm/trace.rs`: Ray generation and tracing for Split RC.

@@ -175,10 +175,9 @@ fn main() {
     let mut commands = CommandList::default();
     commands += core.view.write_host(view);
     commands += core.compute_gbuffer();
-    commands.execute();
+    commands.execute_blocking();
 
     let mut profiler = Profiler::new();
-    profiler.record(commands.timings);
     let elapsed = match args.mode {
         Mode::SplitRc | Mode::SparseRc => {
             render_rc(&args, rc_config, &core, view, &output, &mut profiler)

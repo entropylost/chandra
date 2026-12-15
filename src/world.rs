@@ -151,6 +151,7 @@ impl TriangleWorld {
         )
     }
 
+    // TODO: Why is the mask 0xFF instead of u32::MAX?
     #[tracked]
     pub fn trace_segment(
         &self,
@@ -175,6 +176,22 @@ impl TriangleWorld {
     #[tracked]
     pub fn trace(&self, ray_start: Expr<Vec3<f32>>, ray_dir: Expr<Vec3<f32>>) -> Expr<SurfaceHit> {
         self.trace_segment(ray_start, ray_dir, Vec2::expr(0.0, f32::INFINITY))
+    }
+
+    #[tracked]
+    pub fn trace_any(&self, ray_start: Expr<Vec3<f32>>, ray_dir: Expr<Vec3<f32>>) -> Expr<bool> {
+        self.accel.intersect_any(
+            Ray::new_expr(
+                Expr::<[f32; 3]>::from(ray_start),
+                0.0,
+                Expr::<[f32; 3]>::from(ray_dir),
+                f32::INFINITY,
+            ),
+            AccelTraceOptions {
+                mask: 0xFF.expr(),
+                ..Default::default()
+            },
+        )
     }
 
     // using origin + dir * t causes a lot of error because ☆floating point☆ so this is necessary for figuring out where to start next rays.

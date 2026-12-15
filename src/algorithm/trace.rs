@@ -123,6 +123,9 @@ impl TraceData {
             dispatch1(
                 track!(|cascade| {
                     let node = rc.cache.get_occupied(cascade, dispatch_id().x);
+                    if node.invalid() {
+                        return;
+                    }
                     let lower_nodes = <[LoadedNode; 8]>::var_zeroed();
                     let counts = <[u32; 8]>::var_zeroed();
                     let j = 0_u32.var();
@@ -154,8 +157,9 @@ impl TraceData {
         tick: u32,
         c0_len: f32,
         multibounce: bool,
+        write_hit: bool,
     ) -> NodeConfigs<'static> {
-        memo(multibounce, || {
+        memo((multibounce, write_hit), || {
             DEVICE.create_kernel::<fn(u32, f32)>(&track!(|tick, c0_len| {
                 set_block_size([8, 8, 1]);
                 let pixel = dispatch_id().xy();
@@ -189,18 +193,20 @@ impl TraceData {
 
                 let radiance = core.get_radiance(multibounce.then_some(rc), start, dir, hit);
 
-                self.traced_hits.write(
-                    core.pixel_to_linear(pixel),
-                    if hit.miss() {
-                        Hit::invalid().expr()
-                    } else {
-                        Hit::from_comps_expr(HitComps {
-                            position: core.world.get_position(hit),
-                            normal: core.world.get_normal_flat(hit, dir),
-                            radiance,
-                        })
-                    },
-                );
+                if write_hit {
+                    self.traced_hits.write(
+                        core.pixel_to_linear(pixel),
+                        if hit.miss() {
+                            Hit::invalid().expr()
+                        } else {
+                            Hit::from_comps_expr(HitComps {
+                                position: core.world.get_position(hit),
+                                normal: core.world.get_normal_flat(hit, dir),
+                                radiance,
+                            })
+                        },
+                    );
+                }
 
                 rc.cache.iter_lods(world_pos, |lod, _, _| {
                     self.compute_deposit_ray(rc, world_pos, lod, dir, radiance, hit, c0_len);

@@ -1,6 +1,6 @@
 use std::f32::consts::PI;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chandra::algorithm::ddgi::{DdgiConfig, DdgiData};
 use chandra::algorithm::rc::{RcConfig, RcData};
@@ -179,8 +179,7 @@ fn main() {
 
     let mut profiler = Profiler::new();
     profiler.record(commands.timings);
-    let start = Instant::now();
-    match args.mode {
+    let elapsed = match args.mode {
         Mode::SplitRc | Mode::SparseRc => {
             render_rc(&args, rc_config, &core, view, &output, &mut profiler)
         }
@@ -194,8 +193,7 @@ fn main() {
             &mut profiler,
         ),
         Mode::Pt => render_pt(&args, &core, view, &output, &mut profiler),
-    }
-    let elapsed = start.elapsed();
+    };
 
     if args.profile {
         #[cfg(feature = "trace")]
@@ -263,7 +261,7 @@ fn render_rc(
     view: View,
     output: &Tex2d<Vec4<f32>>,
     profiler: &mut Profiler,
-) {
+) -> Duration {
     let mut rc = RcData::new(rc_config);
     let trace = TraceData::new(core, &rc, (args.width * args.height * 3) as usize);
     let splat = SplatData::new(core, &rc, 1.0);
@@ -279,14 +277,15 @@ fn render_rc(
         ((2 * rc.base_angular_resolution * rc.base_angular_resolution) as f32 / (4.0 * PI)).sqrt()
     });
 
-    for tick in 0..args.frames {
-        let mut commands = CommandList::default();
+    rc.cache.set_view(view).execute_blocking();
 
+    let start = Instant::now();
+
+    let mut commands = CommandList::default();
+    for tick in 0..args.frames {
         if tick == 0 {
             rc.reset_table(&mut commands, false);
         }
-
-        commands += rc.cache.set_view(view);
 
         commands += rc.init_probes_base(core);
         if multibounce {
@@ -322,10 +321,21 @@ fn render_rc(
             if multibounce {
                 commands += trace.compute_secondary_rays(core, &rc, tick, c0_len, true);
             }
-            commands += trace.compute_rays(core, &rc, tick, c0_len, multibounce);
+            commands += trace.compute_rays(
+                core,
+                &rc,
+                tick,
+                c0_len,
+                multibounce,
+                multibounce || cfg!(feature = "denoise"),
+            );
 
-            commands.execute();
-            let ray_count = trace.next_traced_ray.read_blocking();
+            let ray_count = if multibounce {
+                commands.execute();
+                trace.next_traced_ray.read_blocking()
+            } else {
+                core.screen_size().x * core.screen_size().y
+            };
 
             commands += rc.deposit_split(trace.traced_rays.view(..ray_count as usize));
         } else {
@@ -338,81 +348,74 @@ fn render_rc(
             commands += rc.merge_cache(c);
         }
 
-        commands.execute();
-        profiler.record(commands.timings);
-        flush_printer();
-    }
-
-    let mut commands = CommandList::default();
-    commands += splat.reset();
-    if rc.cm1_len > 0.0 {
-        commands += splat.trace_cm1(core, &rc, 4);
-    }
-    if rc.base_angular_resolution == 2 {
-        commands += splat.shade_optimized_8(core, &rc);
-    } else if rc.base_angular_resolution == 4 && rc.cm1_len == 0.0 {
-        commands += splat.calculate_irradiance(&rc);
-        commands += splat.shade_optimized_32(core, &rc);
-    } else {
-        commands.push(
-            splat
+        commands += splat.reset();
+        if rc.cm1_len > 0.0 {
+            commands += splat.trace_cm1(core, &rc, 4);
+        }
+        if rc.base_angular_resolution == 2 {
+            commands += splat.shade_optimized_8(core, &rc);
+        } else if rc.base_angular_resolution == 4 && rc.cm1_len == 0.0 {
+            commands += splat.calculate_irradiance(&rc);
+            commands += splat.shade_optimized_32(core, &rc);
+        } else {
+            commands += splat
                 .splat_radiance_raw(core, &rc)
                 .dispatch_async([rc.max_probes[0], 32, 1], &1.0_f32, &0_u32, &0_u32)
-                .debug("Draw Splats"),
+                .debug("Draw Splats");
+        }
+
+        #[cfg(feature = "denoise")]
+        if args.denoise {
+            denoiser.denoise(core, &trace.traced_hits);
+        }
+
+        let diffuse = matches!(args.shading, Shading::Diffuse | Shading::Both);
+        let specular = matches!(args.shading, Shading::Specular | Shading::Both);
+        let draw = draw_kernel(
+            core,
+            output,
+            track!(|s: Surface, _tick: Expr<u32>| {
+                let radiance = splat.get_radiance(s.pixel_index);
+                #[cfg(feature = "denoise")]
+                let radiance = if args.denoise {
+                    denoiser.output.read(s.pixel_index)
+                } else {
+                    radiance
+                };
+
+                let result = Vec3::splat(0.0f32).var();
+                if diffuse {
+                    *result = radiance * s.diffuse;
+                }
+
+                if specular {
+                    let specular_dir = chandra::utils::reflect(s.ray_dir, s.normal);
+                    let specular_radiance = rc.sample(s.world_pos, 3.expr(), specular_dir).var();
+                    for i in (0..3).rev() {
+                        let fluence = rc.cache.sample(s.world_pos, i.expr(), specular_dir);
+                        *specular_radiance =
+                            chandra::algorithm::rc::over(fluence, **specular_radiance);
+                    }
+                    if specular_radiance.is_finite().all() {
+                        *result += specular_radiance;
+                    }
+                }
+
+                **result + s.emission
+            }),
         );
-    }
-    commands.execute();
-    profiler.record(commands.timings);
-
-    #[cfg(feature = "denoise")]
-    if args.denoise {
-        denoiser.denoise(core, &trace.traced_hits);
+        commands += draw
+            .dispatch_async([args.width, args.height, 1], &view, &args.frames)
+            .debug("Draw");
     }
 
-    let diffuse = matches!(args.shading, Shading::Diffuse | Shading::Both);
-    let specular = matches!(args.shading, Shading::Specular | Shading::Both);
-    let draw = draw_kernel(
-        core,
-        output,
-        track!(|s: Surface, _tick: Expr<u32>| {
-            let radiance = splat.get_radiance(s.pixel_index);
-            #[cfg(feature = "denoise")]
-            let radiance = if args.denoise {
-                denoiser.output.read(s.pixel_index)
-            } else {
-                radiance
-            };
+    commands.execute_blocking();
+    let time = start.elapsed();
 
-            let result = Vec3::splat(0.0f32).var();
-            if diffuse {
-                *result = radiance * s.diffuse;
-            }
-
-            if specular {
-                let specular_dir = chandra::utils::reflect(s.ray_dir, s.normal);
-                let specular_radiance = rc.sample(s.world_pos, 3.expr(), specular_dir).var();
-                for i in (0..3).rev() {
-                    let fluence = rc.cache.sample(s.world_pos, i.expr(), specular_dir);
-                    *specular_radiance = chandra::algorithm::rc::over(fluence, **specular_radiance);
-                }
-                if specular_radiance.is_finite().all() {
-                    *result += specular_radiance;
-                }
-            }
-
-            **result + s.emission
-        }),
-    );
-    let mut commands = CommandList::default();
-    commands.push(
-        draw.dispatch_async([args.width, args.height, 1], &view, &args.frames)
-            .debug("Draw"),
-    );
-    commands.execute();
-    profiler.record(commands.timings);
     flush_printer();
 
     if args.profile {
+        profiler.record_frames(commands.timings, args.frames as u64);
         let cache_memory = rc.cache.weighted_fluence.size_bytes()
             + rc.cache.weights.size_bytes()
             + rc.cache.table.memory_size();
@@ -445,6 +448,7 @@ fn render_rc(
             rc.cache.table.memory_size() / 1024 / 1024
         );
     }
+    time
 }
 
 fn ddgi_config(
@@ -491,21 +495,20 @@ fn render_ddgi(
     view: View,
     output: &Tex2d<Vec4<f32>>,
     profiler: &mut Profiler,
-) {
+) -> Duration {
     let size = [args.width, args.height, 1];
     let mut tick = 0;
 
     let relocation = DdgiData::new(ddgi_config(bounds, probe_dims, 128, 0.0, false));
     let draw = ddgi_draw_kernel(core, &relocation, output);
     let mut commands = CommandList::default();
-    commands.push(draw.dispatch_async(size, &view, &tick).debug("Draw"));
+    commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
     for _ in 0..args.relocate_probes {
         commands += relocation.trace_rays(core, tick);
         commands += relocation.adjust_probe_offsets();
         tick += 1;
     }
     commands.execute();
-    profiler.record(commands.timings);
 
     let rays_per_probe = args.ddgi_rays.unwrap_or_else(|| {
         let probes_used = relocation.calc_probes_used();
@@ -521,43 +524,39 @@ fn render_ddgi(
     ));
     let draw = ddgi_draw_kernel(core, &ddgi, output);
     let mut commands = CommandList::default();
-    commands.push(
-        dispatch0(
-            track!(|| {
-                let probe = dispatch_id();
-                ddgi.probe_offsets
-                    .write(probe, relocation.probe_offsets.read(probe));
-            }),
-            probe_dims.into(),
-        )
-        .debug("DDGI Copy Probe Offsets"),
-    );
-    commands.push(draw.dispatch_async(size, &view, &tick).debug("Draw"));
-    commands.execute();
-    profiler.record(commands.timings);
+    commands += dispatch0(
+        track!(|| {
+            let probe = dispatch_id();
+            ddgi.probe_offsets
+                .write(probe, relocation.probe_offsets.read(probe));
+        }),
+        probe_dims.into(),
+    )
+    .debug("DDGI Copy Probe Offsets");
+    commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
+    commands.execute_blocking();
 
+    let start = Instant::now();
+    let mut commands = CommandList::default();
     for _ in 0..args.frames {
-        let mut commands = CommandList::default();
         commands += ddgi.trace_rays(core, tick);
         commands += ddgi.splat_irradiance();
         commands += ddgi.splat_distance();
         commands += ddgi.copy_borders();
-        commands.execute();
-        profiler.record(commands.timings);
-        flush_printer();
+        commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
         tick += 1;
     }
-
-    let mut commands = CommandList::default();
-    commands.push(draw.dispatch_async(size, &view, &tick).debug("Draw"));
-    commands.execute();
+    commands.execute_blocking();
+    let time = start.elapsed();
     profiler.record(commands.timings);
+
     flush_printer();
 
     if args.profile {
         println!("Rays per probe: {rays_per_probe}");
         println!("Num used: {:?}", ddgi.calc_probes_used());
     }
+    time
 }
 
 fn render_pt(
@@ -566,7 +565,7 @@ fn render_pt(
     view: View,
     output: &Tex2d<Vec4<f32>>,
     profiler: &mut Profiler,
-) {
+) -> Duration {
     let accum_buf =
         DEVICE.create_tex2d::<Vec4<f32>>(PixelStorage::Float4, args.width, args.height, 1);
     accum_buf
@@ -600,16 +599,19 @@ fn render_pt(
         }),
     );
 
+    let start = Instant::now();
+    let mut commands = CommandList::default();
     for tick in 0..args.frames {
-        let mut commands = CommandList::default();
-        commands.push(
-            draw.dispatch_async([args.width, args.height, 1], &view, &tick)
-                .debug("Draw"),
-        );
-        commands.execute();
-        profiler.record(commands.timings);
-        flush_printer();
+        commands += draw
+            .dispatch_async([args.width, args.height, 1], &view, &tick)
+            .debug("Draw");
     }
+    commands.execute_blocking();
+    let time = start.elapsed();
+    profiler.record_frames(commands.timings, args.frames as u64);
+    flush_printer();
+
+    time
 }
 
 fn save_image(args: &Args, output: &Tex2d<Vec4<f32>>) {

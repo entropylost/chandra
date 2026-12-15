@@ -164,9 +164,8 @@ impl CoreData {
         if weight > 0.0 {
             *radiance += self
                 .world
-                .trace(offset_ray(pos, normal), self.sun_dir.expr())
-                .miss()
-                .select(self.sun_color.expr(), Vec3::splat_expr(0.0_f32))
+                .trace_any(offset_ray(pos, normal), self.sun_dir.expr())
+                .select(Vec3::splat_expr(0.0_f32), self.sun_color.expr())
                 * weight;
         }
         if let Some(rc) = rc {
@@ -305,6 +304,13 @@ impl<'a> CommandList<'a> {
         self.timings.extend(commands.execute_timed());
         #[cfg(not(feature = "trace"))]
         commands.execute();
+    }
+    pub fn execute_blocking(&mut self) {
+        let commands = std::mem::take(&mut self.unfinished).chain();
+        #[cfg(feature = "trace")]
+        self.timings.extend(commands.execute_timed());
+        #[cfg(not(feature = "trace"))]
+        commands.execute_blocking();
     }
     pub fn push(&mut self, node: impl AsNodes<'a>) {
         self.unfinished.push(node.into_node_configs());

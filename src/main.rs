@@ -72,7 +72,6 @@ fn main() {
     let mut rc = RcData::new(scene.rc_config);
     let trace = TraceData::new(&core, &rc, 1920 * 1080 * 3);
     let splat = SplatData::new(&core, &rc, 1.0);
-    // let ris = RisData::new(&core);
 
     let ddgi = {
         let min = scene.ddgi_bounds.0;
@@ -314,7 +313,7 @@ fn main() {
     let mut splat_mode = 0;
     let mut blend_radius = 0.5;
     let mut normal_rc = false;
-    let mut secondary_bounce = false;
+    let mut multibounce = false;
     let mut specular_mode = 0;
 
     let mut profiler = Profiler::new();
@@ -360,7 +359,7 @@ fn main() {
             normal_rc = !normal_rc;
         }
         if rt.key_pressed(KeyCode::KeyV) {
-            secondary_bounce = !secondary_bounce;
+            multibounce = !multibounce;
         }
         if rt.key_pressed(KeyCode::KeyG) {
             specular_mode = (specular_mode + 1) % 3;
@@ -405,14 +404,14 @@ fn main() {
 
             // add c0 probes
             commands += rc.init_probes_base(&core);
-            if secondary_bounce {
+            if multibounce {
                 commands += rc.init_probes_secondary(&trace);
             }
             for c in 1..num_cascades {
                 commands += rc.init_probes(c);
             }
             commands += rc.set_lifetime_base(&core);
-            if secondary_bounce {
+            if multibounce {
                 commands += rc.set_lifetime_secondary(&trace);
             }
             for c in 1..num_cascades {
@@ -440,13 +439,24 @@ fn main() {
                 for c in (0..num_cascades).rev() {
                     commands += trace.compute_ray_offset(&rc, c);
                 }
-                if secondary_bounce {
+                if multibounce {
                     commands += trace.compute_secondary_rays(&core, &rc, rt.tick, c0_len, true);
                 }
-                commands += trace.compute_rays(&core, &rc, rt.tick, c0_len, secondary_bounce);
+                commands += trace.compute_rays(
+                    &core,
+                    &rc,
+                    rt.tick,
+                    c0_len,
+                    multibounce,
+                    multibounce || cfg!(feature = "denoise"),
+                );
 
-                commands.execute();
-                let ray_count = trace.next_traced_ray.read_blocking();
+                let ray_count = if multibounce {
+                    commands.execute();
+                    trace.next_traced_ray.read_blocking()
+                } else {
+                    core.screen_size().x * core.screen_size().y
+                };
 
                 commands += rc.deposit_split(trace.traced_rays.view(..ray_count as usize));
             }
@@ -457,17 +467,14 @@ fn main() {
         }
 
         if camera_updated {
-            commands.push(
-                dispatch0(
-                    track!(|| {
-                        let pixel = dispatch_id().xy();
-                        accum_buf.write(pixel, Vec4::splat_expr(0.0_f32));
-                    }),
-                    [accum_buf.width(), accum_buf.height(), 1],
-                )
-                .debug("Reset Accumulation"),
-            );
-            // commands += ris.reset();
+            commands += dispatch0(
+                track!(|| {
+                    let pixel = dispatch_id().xy();
+                    accum_buf.write(pixel, Vec4::splat_expr(0.0_f32));
+                }),
+                [accum_buf.width(), accum_buf.height(), 1],
+            )
+            .debug("Reset Accumulation");
         }
 
         commands += splat.reset();
@@ -497,37 +504,33 @@ fn main() {
                 let depth_prepass = splat_mode == 2;
                 let dispatch_size = 32 << (draw_cascade.saturating_sub(1) * 2);
                 if depth_prepass {
-                    commands.push(
-                        splat
-                            .splat_radiance_raw(&core, &rc)
-                            .dispatch_async(
-                                [rc.max_probes[draw_cascade as usize], dispatch_size, 1],
-                                &blend_radius,
-                                &draw_cascade,
-                                &match splat_mode {
-                                    2 => 2,
-                                    _ => unreachable!(),
-                                },
-                            )
-                            .debug("Draw Splats (Depth Prepass)"),
-                    );
-                }
-                commands.push(
-                    splat
+                    commands += splat
                         .splat_radiance_raw(&core, &rc)
                         .dispatch_async(
                             [rc.max_probes[draw_cascade as usize], dispatch_size, 1],
                             &blend_radius,
                             &draw_cascade,
                             &match splat_mode {
-                                0 => 0,
-                                1 => 0,
-                                2 => 1,
+                                2 => 2,
                                 _ => unreachable!(),
                             },
                         )
-                        .debug("Draw Splats"),
-                );
+                        .debug("Draw Splats (Depth Prepass)");
+                }
+                commands += splat
+                    .splat_radiance_raw(&core, &rc)
+                    .dispatch_async(
+                        [rc.max_probes[draw_cascade as usize], dispatch_size, 1],
+                        &blend_radius,
+                        &draw_cascade,
+                        &match splat_mode {
+                            0 => 0,
+                            1 => 0,
+                            2 => 1,
+                            _ => unreachable!(),
+                        },
+                    )
+                    .debug("Draw Splats");
             }
         }
         if mode == 8 && !rt.key_down(KeyCode::KeyR) {
@@ -541,25 +544,23 @@ fn main() {
             // commands += ddgi.draw_probes(&core, rt.overlay());
         }
 
-        commands.push(
-            draw_kernel
-                .dispatch_async(
-                    rt.dispatch_size(),
-                    &camera.view(),
-                    &rt.tick,
-                    &(if splat_mode == 2 { DEBUG_SPLATS } else { 0 }
-                        | match specular_mode {
-                            0 => DRAW_DIFFUSE,
-                            1 => DRAW_SPECULAR,
-                            2 => DRAW_DIFFUSE | DRAW_SPECULAR,
-                            _ => unreachable!(),
-                        }),
-                    &mode,
-                    &draw_cascade,
-                    &rt.cursor_position.map(|x| x as u32),
-                )
-                .debug("Draw"),
-        );
+        commands += draw_kernel
+            .dispatch_async(
+                rt.dispatch_size(),
+                &camera.view(),
+                &rt.tick,
+                &(if splat_mode == 2 { DEBUG_SPLATS } else { 0 }
+                    | match specular_mode {
+                        0 => DRAW_DIFFUSE,
+                        1 => DRAW_SPECULAR,
+                        2 => DRAW_DIFFUSE | DRAW_SPECULAR,
+                        _ => unreachable!(),
+                    }),
+                &mode,
+                &draw_cascade,
+                &rt.cursor_position.map(|x| x as u32),
+            )
+            .debug("Draw");
 
         commands.execute();
         profiler.record(commands.timings);

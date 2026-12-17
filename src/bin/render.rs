@@ -278,11 +278,49 @@ fn render_rc(
 
     rc.cache.set_view(view).execute_blocking();
 
+    let diffuse = matches!(args.shading, Shading::Diffuse | Shading::Both);
+    let specular = matches!(args.shading, Shading::Specular | Shading::Both);
+
+    let draw = draw_kernel(
+        core,
+        output,
+        track!(|s: Surface, _tick: Expr<u32>| {
+            let radiance = splat.get_radiance(s.pixel_index);
+            #[cfg(feature = "denoise")]
+            let radiance = if args.denoise {
+                denoiser.output.read(s.pixel_index)
+            } else {
+                radiance
+            };
+
+            let result = Vec3::splat(0.0f32).var();
+            if diffuse {
+                *result = radiance * s.diffuse;
+            }
+
+            if specular {
+                let specular_dir = chandra::utils::reflect(s.ray_dir, s.normal);
+                let specular_radiance = rc.sample(s.world_pos, 3.expr(), specular_dir).var();
+                for i in (0..3).rev() {
+                    let fluence = rc.cache.sample(s.world_pos, i.expr(), specular_dir);
+                    *specular_radiance = chandra::algorithm::rc::over(fluence, **specular_radiance);
+                }
+                if specular_radiance.is_finite().all() {
+                    *result += specular_radiance;
+                }
+            }
+
+            **result + s.emission
+        }),
+    );
+
+    // TODO: Add 1-frame warmup.
+
     let start = Instant::now();
 
     let mut commands = CommandList::default();
-    for tick in 0..args.frames {
-        if tick == 0 {
+    for tick in 0..=args.frames {
+        if tick == 0 || tick == 1 {
             rc.reset_table(&mut commands, false);
         }
 
@@ -368,41 +406,6 @@ fn render_rc(
             denoiser.denoise(core, &trace.traced_hits);
         }
 
-        let diffuse = matches!(args.shading, Shading::Diffuse | Shading::Both);
-        let specular = matches!(args.shading, Shading::Specular | Shading::Both);
-        let draw = draw_kernel(
-            core,
-            output,
-            track!(|s: Surface, _tick: Expr<u32>| {
-                let radiance = splat.get_radiance(s.pixel_index);
-                #[cfg(feature = "denoise")]
-                let radiance = if args.denoise {
-                    denoiser.output.read(s.pixel_index)
-                } else {
-                    radiance
-                };
-
-                let result = Vec3::splat(0.0f32).var();
-                if diffuse {
-                    *result = radiance * s.diffuse;
-                }
-
-                if specular {
-                    let specular_dir = chandra::utils::reflect(s.ray_dir, s.normal);
-                    let specular_radiance = rc.sample(s.world_pos, 3.expr(), specular_dir).var();
-                    for i in (0..3).rev() {
-                        let fluence = rc.cache.sample(s.world_pos, i.expr(), specular_dir);
-                        *specular_radiance =
-                            chandra::algorithm::rc::over(fluence, **specular_radiance);
-                    }
-                    if specular_radiance.is_finite().all() {
-                        *result += specular_radiance;
-                    }
-                }
-
-                **result + s.emission
-            }),
-        );
         commands += draw
             .dispatch_async([args.width, args.height, 1], &view, &args.frames)
             .debug("Draw");

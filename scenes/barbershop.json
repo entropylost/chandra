@@ -5,9 +5,7 @@
             "scale": 100.0
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
-        "envmap_scale": 10.0,
-        "sun_dir": [0.1, 0.6, 1.0],
-        "sun_color": [0.0, 0.0, 0.0]
+        "envmap_scale": 10.0
     },
     "rc_config": {
         "base_grid_size": 4.0,

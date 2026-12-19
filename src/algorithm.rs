@@ -44,15 +44,27 @@ pub struct TriangleWorldData {
     pub material_override: Option<glam::Vec3>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct SunData {
+    pub dir: glam::Vec3,
+    pub color: glam::Vec3,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct WorldData {
     pub world: TriangleWorldData,
     pub envmap: PathBuf,
     pub envmap_scale: f32,
-    pub sun_dir: glam::Vec3,
-    pub sun_color: glam::Vec3,
+    #[serde(default)]
+    pub sun: Option<SunData>,
     #[serde(default)]
     pub custom_emitters: Vec<(u32, glam::Vec3)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Sun {
+    pub dir: Vec3<f32>,
+    pub color: Vec3<f32>,
 }
 
 pub struct CoreData {
@@ -63,8 +75,7 @@ pub struct CoreData {
     pub normal: Tex2d<Vec2<f32>>,
     pub hit: Buffer<Hit>,
 
-    pub sun_dir: Vec3<f32>,
-    pub sun_color: Vec3<f32>,
+    pub sun: Option<Sun>,
     pub environment: Tex2dHandle<Vec4<f32>>,
     pub environment_scale: f32,
     pub custom_emitters: Vec<(u32, Vec3<f32>)>,
@@ -76,8 +87,7 @@ impl CoreData {
             world,
             envmap,
             envmap_scale,
-            sun_dir,
-            sun_color,
+            sun,
             custom_emitters,
         }: WorldData,
     ) -> Self {
@@ -92,8 +102,10 @@ impl CoreData {
         let envmap = image::open(&envmap)
             .unwrap_or_else(|e| panic!("Failed to load envmap {}: {e}", envmap.display()))
             .to_rgb32f();
-        let sun_dir = sun_dir.normalize().into();
-        let sun_color = sun_color.into();
+        let sun = sun.map(|sun| Sun {
+            dir: sun.dir.normalize().into(),
+            color: sun.color.into(),
+        });
         let custom_emitters = custom_emitters
             .into_iter()
             .map(|(i, color)| (i, color.into()))
@@ -130,8 +142,7 @@ impl CoreData {
             world_pos: DEVICE.create_tex2d::<Vec3<f32>>(PixelStorage::Float4, width, height, 1),
             normal: DEVICE.create_tex2d::<Vec2<f32>>(PixelStorage::Short2, width, height, 1),
             hit: DEVICE.create_buffer::<Hit>(width as usize * height as usize),
-            sun_dir,
-            sun_color,
+            sun,
             environment,
             environment_scale: envmap_scale,
             custom_emitters,
@@ -157,15 +168,18 @@ impl CoreData {
         // Callers pass `origin + dir * t`, which is too imprecise to start a shadow ray from.
         let pos = self.world.get_position(hit);
         let normal = self.world.get_normal_flat(hit, dir);
-        let weight = normal.dot(self.sun_dir);
         let radiance = Vec3::splat(0.0_f32).var();
 
-        if weight > 0.0 {
-            *radiance += self
-                .world
-                .trace_any(offset_ray(pos, normal), self.sun_dir.expr())
-                .select(Vec3::splat_expr(0.0_f32), self.sun_color.expr())
-                * weight;
+        // No sun means no shadow rays are emitted at all.
+        if let Some(sun) = self.sun {
+            let weight = normal.dot(sun.dir);
+            if weight > 0.0 {
+                *radiance += self
+                    .world
+                    .trace_any(offset_ray(pos, normal), sun.dir.expr())
+                    .select(Vec3::splat_expr(0.0_f32), sun.color.expr())
+                    * weight;
+            }
         }
         if let Some(rc) = rc {
             *radiance += rc.sample_secondary(pos, normal);

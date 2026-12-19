@@ -6,12 +6,14 @@
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
         "envmap_scale": 1.0,
-        "sun_dir": [0.1, 0.6, 1.0],
-        "sun_color": [10.0, 10.0, 10.0]
+        "sun": {
+            "dir": [0.1, 0.6, 1.0],
+            "color": [10.0, 10.0, 10.0]
+        }
     },
     "rc_config": {
         "base_grid_size": 4.0,
-        "base_probes": 524288
+        "base_probes": 1048576
     },
     "ddgi_bounds": [
         [-600.0, -300.0, -100.0],

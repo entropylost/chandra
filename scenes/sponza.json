@@ -6,8 +6,10 @@
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
         "envmap_scale": 1.0,
-        "sun_dir": [0.1, 0.5, 1.0],
-        "sun_color": [10.0, 10.0, 10.0],
+        "sun": {
+            "dir": [0.1, 0.5, 1.0],
+            "color": [10.0, 10.0, 10.0]
+        },
         "custom_emitters": [
             [1, [10.0, 0.0, 0.0]],
             [9, [0.0, 7.0, 7.0]]

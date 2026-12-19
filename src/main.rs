@@ -598,28 +598,6 @@ fn main() {
         commands.execute();
         profiler.record(commands);
 
-        fn linreg_slope(points: Vec<glam::Vec2>) -> f32 {
-            let n = points.len();
-            let avg = points.iter().copied().reduce(Add::add).unwrap() / n as f32;
-            points
-                .iter()
-                .map(|a| (a.x - avg.x) * (a.y - avg.y))
-                .sum::<f32>()
-                / points
-                    .iter()
-                    .map(|a| (a.x - avg.x) * (a.x - avg.x))
-                    .sum::<f32>()
-        }
-
-        let scales = rc
-            .num_probes
-            .iter()
-            .enumerate()
-            .map(|(i, &size)| glam::Vec2::new(i as f32, (size as f32).log2()))
-            .collect();
-        let slope = linreg_slope(scales);
-        println!("Dimension: {:?}", -slope);
-
         if profiler.time() > 1000.0 {
             profiler.print();
             profiler.reset();

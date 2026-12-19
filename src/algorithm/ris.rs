@@ -156,7 +156,7 @@ impl RisData {
 
                 let sample = if hit.miss() {
                     // use a fake skybox to avoid special casing
-                    let t = intersect_sphere(pos, sample_dir, 1e5.expr()).0.y;
+                    let t = intersect_sphere(pos, sample_dir, 1e3.expr()).0.y;
                     let hit_pos = pos + sample_dir * t;
                     let emission = Vec3::splat_expr(0.0);
                     Sample::from_comps_expr(SampleComps { hit_pos, emission })

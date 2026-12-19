@@ -2,24 +2,24 @@
     "world": {
         "world": {
             "path": "../scenes/kitchen/Country-Kitchen2.obj",
-            "scale": 100.0
+            "scale": 1.0
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
         "envmap_scale": 10.0,
         "custom_emitters": [[29, [10.0, 8.0, 6.0]]]
     },
     "rc_config": {
-        "base_grid_size": 4.0,
+        "base_grid_size": 0.04,
         "base_probes": 524288
     },
     "ddgi_bounds": [
-        [-600.0, -300.0, -100.0],
-        [1500.0, 3000.0, 1281.0]
+        [-6.0, -3.0, -1.0],
+        [15.0, 30.0, 12.81]
     ],
     "ddgi_probe_dims": [32, 48, 32],
     "camera": {
         "yaw": 3.8598552,
         "pitch": 0.38557997,
-        "pos": [111.44262, 116.73573, 182.5035]
+        "pos": [1.114426, 1.167357, 1.825035]
     }
 }

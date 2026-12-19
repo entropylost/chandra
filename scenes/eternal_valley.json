@@ -2,23 +2,23 @@
     "world": {
         "world": {
             "path": "../scenes/game-maps-obj/sauerbraten/eternal_valley.obj",
-            "scale": 1.0
+            "scale": 0.01
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
         "envmap_scale": 1.0
     },
     "rc_config": {
-        "base_grid_size": 10.0,
+        "base_grid_size": 0.1,
         "base_probes": 524288
     },
     "ddgi_bounds": [
-        [-600.0, -300.0, -100.0],
-        [1500.0, 3000.0, 1281.0]
+        [-6.0, -3.0, -1.0],
+        [15.0, 30.0, 12.81]
     ],
     "ddgi_probe_dims": [32, 48, 32],
     "camera": {
         "yaw": 4.182359,
         "pitch": 0.36102834,
-        "pos": [136.32507, 1907.1962, 244.39528]
+        "pos": [1.363251, 19.07196, 2.443953]
     }
 }

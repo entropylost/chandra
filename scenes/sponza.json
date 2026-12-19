@@ -2,6 +2,7 @@
     "world": {
         "world": {
             "path": "assets/sponza.obj",
+            "scale": 0.01,
             "material_override": [0.7, 0.7, 0.7]
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
@@ -16,14 +17,14 @@
         ]
     },
     "rc_config": {
-        "base_grid_size": 6.0,
+        "base_grid_size": 0.06,
         "base_probes": 131072
     },
-    "ddgi_bounds": [[-700.0, -1600.0, -10.0], [700.0, 1300.0, 900.0]],
+    "ddgi_bounds": [[-7.0, -16.0, -0.1], [7.0, 13.0, 9.0]],
     "ddgi_probe_dims": [32, 32, 16],
     "camera": {
         "yaw": 6.437008,
         "pitch": 0.47492924,
-        "pos": [-94.45221, -937.2442, 613.4341]
+        "pos": [-0.9445221, -9.372442, 6.134341]
     }
 }

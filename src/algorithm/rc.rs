@@ -40,8 +40,8 @@ pub struct RcConfig {
 impl Default for RcConfig {
     fn default() -> Self {
         Self {
-            base_grid_size: 10.0,
-            base_radius: 1200.0,
+            base_grid_size: 0.1,
+            base_radius: 12.0,
             blending_radius: 1.1,
             base_angular_resolution: 4,
             base_probes: 1 << 20,

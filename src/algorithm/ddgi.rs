@@ -28,15 +28,15 @@ pub struct DdgiConfig {
 impl Default for DdgiConfig {
     fn default() -> Self {
         Self {
-            origin: Vec3::new(-160.0, 0.0, -160.0),
-            spacing: Vec3::splat(10.0),
+            origin: Vec3::new(-1.6, 0.0, -1.6),
+            spacing: Vec3::splat(0.1),
             probe_dims: Vec3::new(32, 32, 16),
             rays_per_probe: 128,
             irradiance_resolution: 8,
             distance_resolution: 16,
             hysteresis: 0.97,
             shadow_bias: 0.3,
-            max_distance: 10000.0,
+            max_distance: 100.0,
             multibounce: false,
         }
     }

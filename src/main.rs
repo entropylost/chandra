@@ -192,7 +192,7 @@ fn main() {
                     Vec3::expr(1.0, 0.0, 0.0)
                 }
             } else if mode == 2 {
-                let output = inferno(yesod::color::reinhard(core.read_depth(pixel) / 1000.0));
+                let output = inferno(yesod::color::reinhard(core.read_depth(pixel) / 10.0));
                 #[cfg(feature = "denoise")]
                 let output = denoiser.output.read(pixel_index) * diffuse + emission;
                 output
@@ -328,9 +328,9 @@ fn main() {
     app.run(|rt| {
         let rot_speed = 1.5 * rt.frame_time();
         let move_speed = if rt.key_down(KeyCode::ControlLeft) {
-            20.0
+            0.2
         } else {
-            800.0
+            8.0
         } * rt.frame_time();
         let camera_updated = camera.apply_movement(&rt.keys_down, rot_speed, move_speed);
         if rt.key_pressed(KeyCode::KeyP) {

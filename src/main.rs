@@ -30,15 +30,17 @@ create json for scene configuration (so it can be shared easier)
 
 */
 
+use std::env::args;
 use std::f32::consts::PI;
 
+use chandra::algorithm::CoreData;
 use chandra::algorithm::ddgi::{DdgiConfig, DdgiData};
 use chandra::algorithm::rc::RcData;
 use chandra::algorithm::splat::SplatData;
 use chandra::algorithm::trace::TraceData;
-use chandra::algorithm::{CommandList, CoreData};
 use chandra::scene::Scene;
 use chandra::utils::sample_bounce;
+use keter::graph::CommandTree;
 use keter::graph::profile::Profiler;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
 use keter::prelude::*;
@@ -66,7 +68,11 @@ fn main() {
 
     yesod::printer::global::set_capacity(1024 * 1024);
 
-    let scene = Scene::load_file("scenes/sanmiguel_alt.json");
+    let scene = Scene::load_file(if let Some(name) = args().nth(1) {
+        format!("scenes/{name}.json")
+    } else {
+        "scenes/sanmiguel_alt.json".to_string()
+    });
 
     let core = CoreData::new(app.size(), scene.world);
     let mut rc = RcData::new(scene.rc_config);
@@ -379,16 +385,16 @@ fn main() {
             _ => unreachable!(),
         };
 
-        let mut commands = CommandList::default();
+        let mut commands = CommandTree::new().timed(true);
 
         if rt.tick == 0 {
-            rc.reset_table(&mut commands, false);
+            rc.reset_table(&mut commands.root(), false);
         }
 
         if rt.key_down(KeyCode::Backslash) {
             println!("Resetting cache");
 
-            rc.reset_table(&mut commands, true);
+            rc.reset_table(&mut commands.root(), true);
         }
 
         commands += core.view.write_host(camera.view());
@@ -403,53 +409,72 @@ fn main() {
             commands += rc.cache.set_view(camera.view());
 
             // add c0 probes
-            commands += rc.init_probes_base(&core);
-            if multibounce {
-                commands += rc.init_probes_secondary(&trace);
-            }
-            for c in 1..num_cascades {
-                commands += rc.init_probes(c);
-            }
-            commands += rc.set_lifetime_base(&core);
-            if multibounce {
-                commands += rc.set_lifetime_secondary(&trace);
-            }
-            for c in 1..num_cascades {
-                commands += rc.set_lifetime(c);
-            }
+            {
+                let mut commands = commands.section("Probes");
+                {
+                    let mut commands = commands.section("Init");
+                    commands += rc.init_probes_base(&core);
+                    if multibounce {
+                        commands += rc.init_probes_secondary(&trace);
+                    }
+                    for c in 1..num_cascades {
+                        commands += rc.init_probes(c);
+                    }
+                }
+                {
+                    let mut commands = commands.section("Lifetime");
+                    commands += rc.set_lifetime_base(&core);
+                    if multibounce {
+                        commands += rc.set_lifetime_secondary(&trace);
+                    }
+                    for c in 1..num_cascades {
+                        commands += rc.set_lifetime(c);
+                    }
+                }
 
-            rc.reset_table(&mut commands, false);
+                rc.reset_table(&mut commands, false);
 
-            if normal_rc || splat_mode == 2 {
-                commands += rc.compute_average_position(&core);
+                if normal_rc || splat_mode == 2 {
+                    commands += rc.compute_average_position(&core);
+                }
             }
 
             if normal_rc {
+                let mut commands = commands.section("Trace and Deposit");
                 for c in 0..num_cascades {
                     commands += rc.trace_deposit(&core, c0_len, c, 1, true);
                 }
             } else {
-                commands += trace.reset();
+                {
+                    let mut commands = commands.section("Trace");
+                    commands += trace.reset();
 
-                commands += trace.compute_ray_count_base(&core, &rc);
+                    {
+                        let mut commands = commands.section("Ray Count");
+                        commands += trace.compute_ray_count_base(&core, &rc);
 
-                for c in 1..num_cascades {
-                    commands += trace.compute_ray_count(&rc, c);
+                        for c in 1..num_cascades {
+                            commands += trace.compute_ray_count(&rc, c);
+                        }
+                    }
+                    {
+                        let mut commands = commands.section("Ray Offset");
+                        for c in (0..num_cascades).rev() {
+                            commands += trace.compute_ray_offset(&rc, c);
+                        }
+                    }
+                    if multibounce {
+                        commands += trace.compute_secondary_rays(&core, &rc, rt.tick, c0_len, true);
+                    }
+                    commands += trace.compute_rays(
+                        &core,
+                        &rc,
+                        rt.tick,
+                        c0_len,
+                        multibounce,
+                        multibounce || cfg!(feature = "denoise"),
+                    );
                 }
-                for c in (0..num_cascades).rev() {
-                    commands += trace.compute_ray_offset(&rc, c);
-                }
-                if multibounce {
-                    commands += trace.compute_secondary_rays(&core, &rc, rt.tick, c0_len, true);
-                }
-                commands += trace.compute_rays(
-                    &core,
-                    &rc,
-                    rt.tick,
-                    c0_len,
-                    multibounce,
-                    multibounce || cfg!(feature = "denoise"),
-                );
 
                 let ray_count = if multibounce {
                     commands.execute();
@@ -461,8 +486,11 @@ fn main() {
                 commands += rc.deposit_split(trace.traced_rays.view(..ray_count as usize));
             }
 
-            for c in (0..num_cascades).rev() {
-                commands += rc.merge_cache(c);
+            {
+                let mut commands = commands.section("Merge");
+                for c in (0..num_cascades).rev() {
+                    commands += rc.merge_cache(c);
+                }
             }
         }
 
@@ -474,36 +502,51 @@ fn main() {
                 }),
                 [accum_buf.width(), accum_buf.height(), 1],
             )
-            .debug("Reset Accumulation");
+            .name("Reset Accumulation");
         }
 
-        commands += splat.reset();
+        {
+            let mut commands = commands.section("Shade");
+            commands += splat.reset();
 
-        if rc.cm1_len > 0.0 {
-            commands += splat.trace_cm1(&core, &rc, 4);
-        }
+            if rc.cm1_len > 0.0 {
+                commands += splat.trace_cm1(&core, &rc, 4);
+            }
 
-        if mode == 0 {
-            if rc.base_angular_resolution == 2 && splat_mode == 0 && draw_cascade == 0 {
-                commands += splat.shade_optimized_8(&core, &rc);
-            } else if rc.base_angular_resolution == 4
-                && splat_mode == 0
-                && draw_cascade == 0
-                && rc.cm1_len == 0.0
-            {
-                commands += splat.calculate_irradiance(&rc);
-                commands += splat.shade_optimized_32(&core, &rc);
-            } else {
-                let blend_radius = match splat_mode {
-                    0 => 1.0,
-                    1 => blend_radius,
-                    2 => 0.4,
-                    3 => 0.51,
-                    _ => unreachable!(),
-                };
-                let depth_prepass = splat_mode == 2;
-                let dispatch_size = 32 << (draw_cascade.saturating_sub(1) * 2);
-                if depth_prepass {
+            if mode == 0 {
+                if rc.base_angular_resolution == 2 && splat_mode == 0 && draw_cascade == 0 {
+                    commands += splat.shade_optimized_8(&core, &rc);
+                } else if rc.base_angular_resolution == 4
+                    && splat_mode == 0
+                    && draw_cascade == 0
+                    && rc.cm1_len == 0.0
+                {
+                    commands += splat.calculate_irradiance(&rc);
+                    commands += splat.shade_optimized_32(&core, &rc);
+                } else {
+                    let blend_radius = match splat_mode {
+                        0 => 1.0,
+                        1 => blend_radius,
+                        2 => 0.4,
+                        3 => 0.51,
+                        _ => unreachable!(),
+                    };
+                    let depth_prepass = splat_mode == 2;
+                    let dispatch_size = 32 << (draw_cascade.saturating_sub(1) * 2);
+                    if depth_prepass {
+                        commands += splat
+                            .splat_radiance_raw(&core, &rc)
+                            .dispatch_async(
+                                [rc.max_probes[draw_cascade as usize], dispatch_size, 1],
+                                &blend_radius,
+                                &draw_cascade,
+                                &match splat_mode {
+                                    2 => 2,
+                                    _ => unreachable!(),
+                                },
+                            )
+                            .name("Draw Splats (Depth Prepass)");
+                    }
                     commands += splat
                         .splat_radiance_raw(&core, &rc)
                         .dispatch_async(
@@ -511,29 +554,18 @@ fn main() {
                             &blend_radius,
                             &draw_cascade,
                             &match splat_mode {
-                                2 => 2,
+                                0 => 0,
+                                1 => 0,
+                                2 => 1,
                                 _ => unreachable!(),
                             },
                         )
-                        .debug("Draw Splats (Depth Prepass)");
+                        .name("Draw Splats");
                 }
-                commands += splat
-                    .splat_radiance_raw(&core, &rc)
-                    .dispatch_async(
-                        [rc.max_probes[draw_cascade as usize], dispatch_size, 1],
-                        &blend_radius,
-                        &draw_cascade,
-                        &match splat_mode {
-                            0 => 0,
-                            1 => 0,
-                            2 => 1,
-                            _ => unreachable!(),
-                        },
-                    )
-                    .debug("Draw Splats");
             }
         }
         if mode == 8 && !rt.key_down(KeyCode::KeyR) {
+            let mut commands = commands.section("DDGI");
             commands += ddgi.trace_rays(&core, rt.tick);
             commands += ddgi.splat_irradiance();
             commands += ddgi.splat_distance();
@@ -560,31 +592,13 @@ fn main() {
                 &draw_cascade,
                 &rt.cursor_position.map(|x| x as u32),
             )
-            .debug("Draw");
+            .name("Draw");
 
         commands.execute();
-        profiler.record(commands.timings);
+        profiler.record(commands);
 
         if profiler.time() > 1000.0 {
-            profiler.print(
-                &[
-                    "Compute G-Buffer",
-                    "Init Probes",
-                    "Build Freelists",
-                    "Compute Ray Count",
-                    "Compute Ray Offset",
-                    "Compute Rays",
-                    "Deposit Split",
-                    "Trace and Deposit",
-                    "DDGI",
-                    "Merge",
-                    "Trace Cascade -1",
-                    "Calculate Irradiance",
-                    "Draw",
-                    "Secondary",
-                ],
-                true,
-            );
+            profiler.print();
             profiler.reset();
             println!("Num probes: {:?}", rc.num_probes);
             println!("Max probe: {:?}", rc.max_probes);

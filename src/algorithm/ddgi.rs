@@ -187,7 +187,7 @@ impl DdgiData {
     ) -> Command<'static, 'static> {
         memo(self.id, || DEVICE.create_kernel_async::<fn(S0)>(&x)).dispatch_async(size, &arg0)
     }
-    pub fn draw_probes(&self, core: &CoreData, target: &Tex2d<Vec4<f32>>) -> NodeConfigs<'static> {
+    pub fn draw_probes(&self, core: &CoreData, target: &Tex2d<Vec4<f32>>) -> Node {
         self.dispatch0(
             track!(|| {
                 let probe = dispatch_id();
@@ -210,7 +210,7 @@ impl DdgiData {
             }),
             self.probe_dims.into(),
         )
-        .debug("DDGI Draw Probes")
+        .name("Draw Probes")
     }
     #[tracked]
     fn world_to_probe(&self, world_pos: Expr<Vec3<f32>>) -> Expr<Vec3<f32>> {
@@ -316,7 +316,7 @@ impl DdgiData {
         let irradiance = total_irradiance.xyz() / total_irradiance.w;
         irradiance.sqr()
     }
-    fn update_probes_used(&self) -> NodeConfigs<'static> {
+    fn update_probes_used(&self) -> Node {
         self.dispatch0(
             track!(|| {
                 if self.probe_requested.read(dispatch_id()) {
@@ -326,9 +326,9 @@ impl DdgiData {
             }),
             self.probe_dims.into(),
         )
-        .debug("DDGI Update Probes Used")
+        .name("Update Probes Used")
     }
-    pub fn trace_rays(&self, core: &CoreData, tick: u32) -> NodeConfigs<'static> {
+    pub fn trace_rays(&self, core: &CoreData, tick: u32) -> Node {
         let trace = self
             .dispatch1(
                 track!(|tick| {
@@ -391,10 +391,10 @@ impl DdgiData {
                 [self.num_probes(), self.rays_per_probe, 1],
                 tick,
             )
-            .debug("DDGI Trace Rays");
-        (self.update_probes_used(), trace).chain()
+            .name("Trace Rays");
+        (self.update_probes_used(), trace).into_node()
     }
-    pub fn splat_irradiance(&self) -> NodeConfigs<'static> {
+    pub fn splat_irradiance(&self) -> Node {
         self.dispatch0(
             track!(|| {
                 set_block_size([1, 8, 8]);
@@ -430,9 +430,9 @@ impl DdgiData {
                 self.irradiance_resolution,
             ],
         )
-        .debug("DDGI Splat Irradiance")
+        .name("Splat Irradiance")
     }
-    pub fn splat_distance(&self) -> NodeConfigs<'static> {
+    pub fn splat_distance(&self) -> Node {
         self.dispatch0(
             track!(|| {
                 set_block_size([1, 8, 8]);
@@ -470,9 +470,9 @@ impl DdgiData {
                 self.distance_resolution,
             ],
         )
-        .debug("DDGI Splat Distance")
+        .name("Splat Distance")
     }
-    pub fn copy_borders(&self) -> NodeConfigs<'static> {
+    pub fn copy_borders(&self) -> Node {
         (
             self.dispatch0(
                 track!(|| {
@@ -481,7 +481,7 @@ impl DdgiData {
                 }),
                 [self.num_probes(), self.irradiance_resolution, 4],
             )
-            .debug("DDGI Copy Irradiance Borders"),
+            .name("Irradiance"),
             self.dispatch0(
                 track!(|| {
                     set_block_size([1, 16, 4]);
@@ -489,7 +489,7 @@ impl DdgiData {
                 }),
                 [self.num_probes(), self.distance_resolution, 4],
             )
-            .debug("DDGI Copy Distance Borders"),
+            .name("Distance"),
             self.dispatch0(
                 track!(|| {
                     set_block_size([8, 4, 1]);
@@ -522,9 +522,9 @@ impl DdgiData {
                 }),
                 [self.num_probes(), 4, 1],
             )
-            .debug("DDGI Copy Corners"),
+            .name("Corners"),
         )
-            .into_node_configs()
+            .name("Copy Borders")
     }
     #[tracked]
     fn copy_borders_raw(&self, is_distance: bool) {
@@ -569,7 +569,7 @@ impl DdgiData {
         }
     }
     #[tracked]
-    pub fn adjust_probe_offsets(&self) -> NodeConfigs<'static> {
+    pub fn adjust_probe_offsets(&self) -> Node {
         self.dispatch0(
             track!(|| {
                 let backface_count = 0_u32.var();
@@ -635,7 +635,7 @@ impl DdgiData {
             }),
             [self.num_probes(), 1, 1],
         )
-        .debug("DDGI Adjust Probe Offsets")
+        .name("Adjust Probe Offsets")
     }
     pub fn calc_probes_used(&self) -> u32 {
         DEVICE.default_stream().scope().submit([self.dispatch0(

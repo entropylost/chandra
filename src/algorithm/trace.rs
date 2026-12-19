@@ -57,7 +57,7 @@ impl TraceData {
             // used for debug
         }
     }
-    pub fn compute_ray_count_base(&self, core: &CoreData, rc: &RcData) -> NodeConfigs<'static> {
+    pub fn compute_ray_count_base(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([8, 8, 1]);
@@ -80,9 +80,9 @@ impl TraceData {
             }),
             core.screen_dispatch_size(),
         )
-        .debug("Compute Ray Count Cascade 0")
+        .name("Cascade 0")
     }
-    pub fn compute_ray_count(&self, rc: &RcData, cascade: u32) -> NodeConfigs<'static> {
+    pub fn compute_ray_count(&self, rc: &RcData, cascade: u32) -> Node {
         dispatch1(
             track!(|cascade| {
                 let node = rc.cache.get_occupied(cascade, dispatch_id().x);
@@ -99,9 +99,9 @@ impl TraceData {
             [rc.cache.max_probes_at_cascade(cascade - 1), 1, 1],
             cascade - 1,
         )
-        .debug(format!("Compute Ray Count Cascade {cascade}"))
+        .name(format!("Cascade {cascade}"))
     }
-    pub fn compute_ray_offset(&self, rc: &RcData, cascade: u32) -> NodeConfigs<'static> {
+    pub fn compute_ray_offset(&self, rc: &RcData, cascade: u32) -> Node {
         if cascade == rc.last_cascade() {
             dispatch0(
                 track!(|| {
@@ -148,7 +148,7 @@ impl TraceData {
                 cascade + 1,
             )
         }
-        .debug(format!("Compute Ray Offset Cascade {cascade}"))
+        .name(format!("Cascade {cascade}"))
     }
     pub fn compute_rays(
         &self,
@@ -158,7 +158,7 @@ impl TraceData {
         c0_len: f32,
         multibounce: bool,
         write_hit: bool,
-    ) -> NodeConfigs<'static> {
+    ) -> Node {
         memo((multibounce, write_hit), || {
             DEVICE.create_kernel::<fn(u32, f32)>(&track!(|tick, c0_len| {
                 set_block_size([8, 8, 1]);
@@ -214,7 +214,7 @@ impl TraceData {
             }))
         })
         .dispatch_async(core.screen_dispatch_size(), &tick, &c0_len)
-        .debug("Compute Rays")
+        .name("Compute Rays")
     }
     pub fn compute_secondary_rays(
         &self,
@@ -223,7 +223,7 @@ impl TraceData {
         tick: u32,
         c0_len: f32,
         multibounce: bool,
-    ) -> NodeConfigs<'static> {
+    ) -> Node {
         memo(multibounce, || {
             DEVICE.create_kernel::<fn(u32, f32)>(&track!(|tick, c0_len| {
                 let hit = self.traced_hits.read(dispatch_id().x);
@@ -257,7 +257,7 @@ impl TraceData {
             }))
         })
         .dispatch_async([self.traced_hits.len() as u32, 1, 1], &tick, &c0_len)
-        .debug("Secondary: Compute Rays")
+        .name("Compute Secondary Rays")
     }
     #[tracked]
     #[allow(clippy::too_many_arguments)]
@@ -300,7 +300,7 @@ impl TraceData {
         });
         self.traced_rays.write(ray_index, ray);
     }
-    pub fn reset(&self) -> NodeConfigs<'static> {
+    pub fn reset(&self) -> Node {
         (
             dispatch0(
                 track!(|| {
@@ -308,14 +308,14 @@ impl TraceData {
                 }),
                 [self.ray_count.len() as u32, 1, 1],
             )
-            .debug("Reset Node Ray Count"),
+            .name("Node Ray Count"),
             dispatch0(
                 track!(|| {
                     self.base_ray_index.write(dispatch_id().x, 0_u32);
                 }),
                 [self.base_ray_index.len() as u32, 1, 1],
             )
-            .debug("Reset Base Ray Offsets"),
+            .name("Base Ray Offsets"),
             dispatch0(
                 track!(|| {
                     self.next_traced_ray.write(0_u32);
@@ -323,8 +323,8 @@ impl TraceData {
                 }),
                 [1, 1, 1],
             )
-            .debug("Reset Next Traced Ray"),
+            .name("Next Traced Ray"),
         )
-            .chain()
+            .name("Reset")
     }
 }

@@ -982,7 +982,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33d852cb9b869c2a9b3df2f71a3074817f01e1844f839a144f5fcef059a4eb5d"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1052,12 +1052,6 @@ checksum = "8fb2907d1f08b2b316b9223ced5b0e89d87028ba8deae9764741dba8ff7f3903"
 dependencies = [
  "bytemuck",
 ]
-
-[[package]]
-name = "fixedbitset"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ce7134b9999ecaf8bcd65542e436736ef32ddca1b3e06094cb6ec5755203b80"
 
 [[package]]
 name = "flate2"
@@ -1337,6 +1331,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fbf6a919d6cf397374f7dfeeea91d974c7c0a7221d0d0f4f20d859d329e53fcc"
 
 [[package]]
+name = "humansize"
+version = "2.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6cb51c9a029ddc91b07a787f1d86b53ccfa49b0e86688c946ebe8d3555685dd7"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "humantime"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1421,7 +1424,7 @@ checksum = "e19b23d53f35ce9f56aebc7d1bb4e6ac1e9c0db7ac85c8d1760c04379edced37"
 dependencies = [
  "hermit-abi 0.4.0",
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1505,16 +1508,15 @@ checksum = "078e285eafdfb6c4b434e0d31e8cfcb5115b651496faca5749b88fafd4f23bfd"
 name = "keter"
 version = "0.1.0"
 dependencies = [
+ "colorous",
  "cuda_device_sys",
  "indexmap 2.7.1",
  "keter_macro",
  "luisa_compute",
  "num-traits",
  "parking_lot",
- "petgraph",
  "static_assertions",
- "take_mut",
- "tracing",
+ "yansi",
 ]
 
 [[package]]
@@ -1583,7 +1585,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc2f4eb4bc735547cfed7c0a4922cbd04a4655978c09b54f1f7b228750664c34"
 dependencies = [
  "cfg-if",
- "windows-targets 0.48.5",
+ "windows-targets 0.52.6",
 ]
 
 [[package]]
@@ -1654,12 +1656,13 @@ dependencies = [
 [[package]]
 name = "luisa_compute"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "bumpalo",
  "env_logger",
  "glam 0.30.0",
  "half",
+ "humansize",
  "indexmap 2.7.1",
  "lazy_static",
  "libloading",
@@ -1681,7 +1684,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_api_types"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "bitflags 2.11.0",
  "cbindgen",
@@ -1691,7 +1694,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_backend"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "lazy_static",
  "libc",
@@ -1707,7 +1710,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_derive"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "luisa_compute_derive_impl",
  "syn 2.0.99",
@@ -1716,7 +1719,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_derive_impl"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1726,7 +1729,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_ir"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "base64ct",
  "bincode",
@@ -1748,7 +1751,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_sys"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "cmake",
 ]
@@ -1756,7 +1759,7 @@ dependencies = [
 [[package]]
 name = "luisa_compute_track"
 version = "0.1.1-alpha.1"
-source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#1f5d6de9e54c9278a0678badc0bd3b04eac01440"
+source = "git+https://github.com/entropylost/luisa-compute-rs?branch=main#b981bddf116c078c3494a12444b9cb2e40ef80be"
 dependencies = [
  "proc-macro-error",
  "proc-macro2",
@@ -2393,16 +2396,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3148f5046208a5d56bcfc03053e3ca6334e51da8dfb19b6cdc8b306fae3283e"
 
 [[package]]
-name = "petgraph"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4c5cc86750666a3ed20bdaf5ca2a0344f9c67674cae0515bec2da16fbaa47db"
-dependencies = [
- "fixedbitset",
- "indexmap 2.7.1",
-]
-
-[[package]]
 name = "pin-project"
 version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2775,7 +2768,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3139,7 +3132,7 @@ dependencies = [
  "getrandom 0.3.1",
  "once_cell",
  "rustix 0.38.44",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3288,19 +3281,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "784e0ac535deb450455cbfa28a6f0df145ea1bb7ae51b821cf5e7927fdcfbdd0"
 dependencies = [
  "pin-project-lite",
- "tracing-attributes",
  "tracing-core",
-]
-
-[[package]]
-name = "tracing-attributes"
-version = "0.1.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "395ae124c09f9e6918a2310af6038fba074bcf474ac352496d5910dd59a2226d"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.99",
 ]
 
 [[package]]
@@ -3308,9 +3289,6 @@ name = "tracing-core"
 version = "0.1.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e672c95779cf947c5311f83787af4fa8fffd12fb27e4993211a84bdfd9610f9c"
-dependencies = [
- "once_cell",
-]
 
 [[package]]
 name = "ttf-parser"
@@ -3666,7 +3644,7 @@ version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf221c93e13a30d793f7645a0e7762c55d169dbb0a49671918a2319d289b10bb"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4021,6 +3999,12 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+
+[[package]]
+name = "yansi"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
 
 [[package]]
 name = "yesod"

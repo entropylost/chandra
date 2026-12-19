@@ -56,7 +56,7 @@ impl SplatData {
     fn irradiance_size(&self) -> u32 {
         self.irradiance_resolution + 2
     }
-    pub fn calculate_irradiance(&self, rc: &RcData) -> NodeConfigs<'static> {
+    pub fn calculate_irradiance(&self, rc: &RcData) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([1, 32, 1]);
@@ -136,7 +136,7 @@ impl SplatData {
             }),
             [rc.max_probes[0], 32, 1],
         )
-        .debug("Calculate Irradiance")
+        .name("Calculate Irradiance")
     }
     #[tracked]
     fn get_lambertian_weight(
@@ -157,7 +157,7 @@ impl SplatData {
     }
 
     // TODO: Can weigh which LOD to interpolate from based on quality.
-    pub fn shade_optimized_32(&self, core: &CoreData, rc: &RcData) -> NodeConfigs<'static> {
+    pub fn shade_optimized_32(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([4, 1, 8]);
@@ -209,9 +209,9 @@ impl SplatData {
             }),
             [core.screen_size().x, core.screen_size().y, 8],
         )
-        .debug("Draw Splats (Optimized, 32 dirs)")
+        .name("Draw Splats (32 dirs)")
     }
-    pub fn shade_optimized_8(&self, core: &CoreData, rc: &RcData) -> NodeConfigs<'static> {
+    pub fn shade_optimized_8(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([4, 1, 8]);
@@ -315,7 +315,7 @@ impl SplatData {
             }),
             [core.screen_size().x, core.screen_size().y, 8],
         )
-        .debug("Draw Splats (Optimized, 8 dirs)")
+        .name("Draw Splats (8 dirs)")
     }
     #[tracked]
     pub fn get_radiance(&self, pixel_index: Expr<u32>) -> Expr<Vec3<f32>> {
@@ -323,12 +323,7 @@ impl SplatData {
         let radiance = radiance.xyz() / keter::max(radiance.w, 0.00001);
         radiance.powf(self.interpolation_exponent.recip())
     }
-    pub fn trace_cm1(
-        &self,
-        core: &CoreData,
-        rc: &RcData,
-        num_samples: u32,
-    ) -> NodeConfigs<'static> {
+    pub fn trace_cm1(&self, core: &CoreData, rc: &RcData, num_samples: u32) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([8, 8, 1]);
@@ -371,7 +366,7 @@ impl SplatData {
             }),
             core.screen_dispatch_size(),
         )
-        .debug("Trace Cascade -1")
+        .name("Trace Cascade -1")
     }
     #[tracked]
     fn get_encoder(&self, rc: &RcData, cascade: Expr<u32>) -> Expr<DirectionIndexer> {
@@ -575,7 +570,7 @@ impl SplatData {
         )
     }
 
-    pub fn reset(&self) -> NodeConfigs<'static> {
+    pub fn reset(&self) -> Node {
         dispatch0(
             track!(|| {
                 self.radiance.write(dispatch_id().x, Vec4::splat(0.0_f32));
@@ -583,6 +578,6 @@ impl SplatData {
             }),
             [self.radiance.len() as u32, 1, 1],
         )
-        .debug("Reset Radiance Buffer")
+        .name("Reset Radiance Buffer")
     }
 }

@@ -1,6 +1,6 @@
 #![allow(unused_parens)]
 
-use keter::graph::NodeConfigs;
+use keter::graph::Node;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use yesod::camera::View;
@@ -246,7 +246,7 @@ impl HashCache {
             weights: DEVICE.create_buffer_from_fn(num_data, |_| 0.0),
         }
     }
-    pub fn set_view(&self, view: View) -> NodeConfigs<'static> {
+    pub fn set_view(&self, view: View) -> Node {
         self.projection
             .write_host(Projection { view_pos: view.pos })
     }

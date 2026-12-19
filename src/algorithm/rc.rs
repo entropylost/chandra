@@ -1,6 +1,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
+use keter::graph::{CommandTreeView, Node};
 use keter::lang::functions::{
     sync_block, thread_id, warp_active_count_bits, warp_is_first_active_lane,
     warp_prefix_count_bits, warp_read_first_active_lane, warp_read_lane_at,
@@ -168,7 +169,7 @@ impl RcData {
         // keter::min(1.0, ratio * TARGET_QUALITY_MULTIPLIER)
     }
     #[tracked]
-    pub fn build_freelists(&self, total: bool) -> NodeConfigs<'static> {
+    pub fn build_freelists(&self, total: bool) -> Node {
         memo(self.quality_decay, || {
             DEVICE.create_kernel_async::<fn(bool)>(&|total| {
                 let data_index = dispatch_id().x;
@@ -203,9 +204,9 @@ impl RcData {
             })
         })
         .dispatch_async([self.cache.table.freelist.len() as u32, 1, 1], &total)
-        .debug("Build Freelists")
+        .name("Build Freelists")
     }
-    pub fn merge_cache(&self, cascade: u32) -> NodeConfigs<'static> {
+    pub fn merge_cache(&self, cascade: u32) -> Node {
         let dispatch_size = [
             self.max_probes[cascade as usize],
             self.cache.directions_per_probe(cascade),
@@ -230,7 +231,7 @@ impl RcData {
             })
             .dispatch_async(dispatch_size, &cascade)
         }
-        .debug(format!("Merge Cascade {cascade}"))
+        .name(format!("Cascade {cascade}"))
     }
     // Note: can additionally load all lower probes at once as well for increased efficiency.
     #[tracked]
@@ -337,7 +338,7 @@ impl RcData {
         cascade: u32,
         multiplicity: u32,
         use_average_position: bool,
-    ) -> NodeConfigs<'static> {
+    ) -> Node {
         memo((), || {
             DEVICE.create_kernel_async::<fn(f32, u32)>(&|c0_len, cascade| {
                 set_block_size([1, 32, 1]);
@@ -404,13 +405,13 @@ impl RcData {
             &c0_len,
             &cascade,
         )
-        .debug(format!("Trace and Deposit Cascade {cascade}"))
+        .name(format!("Cascade {cascade}"))
     }
 
     // TODO: add parent indexes and then turn this back into loop form. Also need to get rid of atomics.
     // Check why level > 4 results in major perf loss: perhaps overlaps? draw weights on circles and check that.
     #[tracked]
-    pub fn deposit_split(&self, rays: BufferView<Ray>) -> NodeConfigs<'static> {
+    pub fn deposit_split(&self, rays: BufferView<Ray>) -> Node {
         dispatch0(
             track!(|| {
                 let ray = rays.read(dispatch_id().x);
@@ -469,10 +470,12 @@ impl RcData {
             }),
             [rays.len() as u32, 1, 1],
         )
-        .debug("Deposit Split")
+        .name("Deposit Split")
     }
 
-    pub fn reset_table(&mut self, commands: &mut CommandList<'static>, total: bool) {
+    pub fn reset_table(&mut self, commands: &mut CommandTreeView, total: bool) {
+        let mut commands = commands.section("Reset Table");
+
         const ZEROS: [u32; 1024] = [0_u32; 1024];
 
         let table = &self.cache.table;
@@ -484,7 +487,7 @@ impl RcData {
             }),
             [table.entries.len() as u32, 1, 1],
         );
-        *commands += (
+        commands += (
             table
                 .table_data_start
                 .copy_to_buffer_async(&table.freelist_index),
@@ -499,18 +502,17 @@ impl RcData {
             table
                 .table_data_start
                 .copy_to_buffer_async(&table.freelist_index),
-        )
-            .chain();
+        );
 
         // find probe counts
         let total_occupied = Arc::new(Mutex::new(vec![0_u32; self.num_cascades as usize]));
         let last_occupied_index = Arc::new(Mutex::new(vec![0_u32; self.num_cascades as usize]));
-        *commands += self
+        commands += self
             .cache
             .table
             .total_occupied
             .copy_to_shared(&total_occupied);
-        *commands += self
+        commands += self
             .cache
             .table
             .last_occupied_index
@@ -528,7 +530,7 @@ impl RcData {
             .collect();
     }
 
-    pub fn init_probes_base(&self, core: &CoreData) -> NodeConfigs<'static> {
+    pub fn init_probes_base(&self, core: &CoreData) -> Node {
         dispatch0(
             || {
                 set_block_size([8, 8, 1]);
@@ -542,9 +544,9 @@ impl RcData {
             },
             core.screen_dispatch_size(),
         )
-        .debug("Init Probes Cascade 0")
+        .name("Cascade 0")
     }
-    pub fn init_probes_secondary(&self, trace: &TraceData) -> NodeConfigs<'static> {
+    pub fn init_probes_secondary(&self, trace: &TraceData) -> Node {
         dispatch0(
             track!(|| {
                 let hit = trace.traced_hits.read(dispatch_id().x);
@@ -559,9 +561,9 @@ impl RcData {
             }),
             [trace.traced_hits.len() as u32, 1, 1],
         )
-        .debug("Init Probes Cascade 0 (Secondary)")
+        .name("Cascade 0 (Secondary)")
     }
-    pub fn init_probes(&self, cascade: u32) -> NodeConfigs<'static> {
+    pub fn init_probes(&self, cascade: u32) -> Node {
         dispatch1(
             track!(|cascade| {
                 let index = dispatch_id().x + self.cache.get_index_offset(cascade);
@@ -576,9 +578,9 @@ impl RcData {
             [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
             cascade - 1,
         )
-        .debug(format!("Init Probes Cascade {cascade}"))
+        .name(format!("Cascade {cascade}"))
     }
-    pub fn set_lifetime_base(&self, core: &CoreData) -> NodeConfigs<'static> {
+    pub fn set_lifetime_base(&self, core: &CoreData) -> Node {
         memo(self.max_lifetime, || {
             DEVICE.create_kernel::<fn()>(&track!(|| {
                 set_block_size([8, 8, 1]);
@@ -593,9 +595,9 @@ impl RcData {
             }))
         })
         .dispatch_async(core.screen_dispatch_size())
-        .debug("Init Probes Cascade 0: Lifetime")
+        .name("Cascade 0")
     }
-    pub fn set_lifetime_secondary(&self, trace: &TraceData) -> NodeConfigs<'static> {
+    pub fn set_lifetime_secondary(&self, trace: &TraceData) -> Node {
         memo(self.secondary_lifetime, || {
             DEVICE.create_kernel::<fn()>(&track!(|| {
                 let hit = trace.traced_hits.read(dispatch_id().x);
@@ -613,9 +615,9 @@ impl RcData {
             }))
         })
         .dispatch_async([trace.traced_hits.len() as u32, 1, 1])
-        .debug("Init Probes Cascade 0: Lifetime (Secondary)")
+        .name("Cascade 0 (Secondary)")
     }
-    pub fn set_lifetime(&self, cascade: u32) -> NodeConfigs<'static> {
+    pub fn set_lifetime(&self, cascade: u32) -> Node {
         dispatch1(
             track!(|cascade| {
                 let index = dispatch_id().x + self.cache.get_index_offset(cascade);
@@ -633,9 +635,9 @@ impl RcData {
             [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
             cascade - 1,
         )
-        .debug(format!("Init Probes Cascade {cascade}: Lifetime"))
+        .name(format!("Cascade {cascade}"))
     }
-    pub fn compute_average_position(&self, core: &CoreData) -> NodeConfigs<'static> {
+    pub fn compute_average_position(&self, core: &CoreData) -> Node {
         (
             dispatch0(
                 track!(|| {
@@ -644,7 +646,7 @@ impl RcData {
                 }),
                 [self.average_position.len() as u32, 1, 1],
             )
-            .debug("Reset Average Position and Normal"),
+            .name("Reset"),
             dispatch0(
                 track!(|| {
                     set_block_size([8, 8, 1]);
@@ -667,9 +669,9 @@ impl RcData {
                     self.num_cascades,
                 ],
             )
-            .debug("Compute Average Position and Normal"),
+            .name("Compute"),
         )
-            .chain()
+            .name("Average Position")
     }
 
     #[tracked]

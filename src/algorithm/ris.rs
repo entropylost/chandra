@@ -128,14 +128,14 @@ impl RisData {
             // num_merge_samples: 5,
         }
     }
-    pub fn reset(&self) -> NodeConfigs<'static> {
+    pub fn reset(&self) -> Node {
         dispatch0(
             track!(|| { self.reserviors.write(dispatch_id().x, Reservior::default()) }),
             [self.reserviors.len() as u32, 1, 1],
         )
-        .debug("Reset RIS")
+        .name("Reset RIS")
     }
-    pub fn update(&self, core: &CoreData, tick: u32) -> NodeConfigs<'static> {
+    pub fn update(&self, core: &CoreData, tick: u32) -> Node {
         dispatch1(
             track!(|tick| {
                 set_block_size([8, 8, 1]);
@@ -194,11 +194,11 @@ impl RisData {
             core.screen_dispatch_size(),
             tick,
         )
-        .debug("Update RIS")
+        .name("Update RIS")
     }
-    pub fn copy_back(&self) -> NodeConfigs<'static> {
+    pub fn copy_back(&self) -> Node {
         self.next_reserviors
             .copy_to_buffer_async(&self.reserviors)
-            .debug("Copy RIS Reserviors Back")
+            .name("Copy RIS Reserviors Back")
     }
 }

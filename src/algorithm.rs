@@ -1,8 +1,7 @@
-use std::ops::AddAssign;
 use std::path::PathBuf;
 
 use keter::bindless::{BINDLESS, Tex2dHandle};
-use keter::graph::NodeConfigs;
+use keter::graph::Node;
 use keter::lang::types::shared::Shared;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
 use keter::prelude::*;
@@ -197,12 +196,6 @@ impl CoreData {
     }
     #[tracked]
     pub fn get_environment(&self, dir: Expr<Vec3<f32>>) -> Expr<Radiance> {
-        // Vec3::splat_expr(0.0f32)
-        /*let facing = dir.dot(Vec3::z());
-        let base = Vec3::splat(1.0f32);
-        let falloff = Vec3::new(0.9, 0.9, 0.2);
-        let downwards_falloff = 1.0 / (1.0 + 2000.0 * keter::max(-facing, 0.0));
-        downwards_falloff * (base - keter::max(facing, 0.0).powf(0.1) * falloff)*/
         let uv = EquirectangularEncoder::encode(dir);
         self.environment.var().sample(uv).xyz() * self.environment_scale
     }
@@ -252,7 +245,7 @@ impl CoreData {
     pub fn pixel_to_linear(&self, pixel: Expr<Vec2<u32>>) -> Expr<u32> {
         pixel.y * self.screen_size().x + pixel.x
     }
-    pub fn compute_gbuffer(&self) -> NodeConfigs<'static> {
+    pub fn compute_gbuffer(&self) -> Node {
         dispatch0(
             track!(|| {
                 set_block_size([8, 8, 1]);
@@ -274,7 +267,7 @@ impl CoreData {
             }),
             self.screen_dispatch_size(),
         )
-        .debug("Compute G-Buffer")
+        .name("Compute G-Buffer")
     }
 }
 
@@ -283,36 +276,3 @@ pub mod rc;
 pub mod ris;
 pub mod splat;
 pub mod trace;
-
-#[derive(Default)]
-pub struct CommandList<'a> {
-    unfinished: Vec<NodeConfigs<'a>>,
-    pub timings: Vec<(String, f32)>,
-}
-impl<'a> AddAssign<NodeConfigs<'a>> for CommandList<'a> {
-    fn add_assign(&mut self, rhs: NodeConfigs<'a>) {
-        self.unfinished.push(rhs);
-    }
-}
-impl<'a> CommandList<'a> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn execute(&mut self) {
-        let commands = std::mem::take(&mut self.unfinished).chain();
-        #[cfg(feature = "trace")]
-        self.timings.extend(commands.execute_timed());
-        #[cfg(not(feature = "trace"))]
-        commands.execute();
-    }
-    pub fn execute_blocking(&mut self) {
-        let commands = std::mem::take(&mut self.unfinished).chain();
-        #[cfg(feature = "trace")]
-        self.timings.extend(commands.execute_timed());
-        #[cfg(not(feature = "trace"))]
-        commands.execute_blocking();
-    }
-    pub fn push(&mut self, node: impl AsNodes<'a>) {
-        self.unfinished.push(node.into_node_configs());
-    }
-}

@@ -2,15 +2,16 @@ use std::f32::consts::PI;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use chandra::algorithm::CoreData;
 use chandra::algorithm::ddgi::{DdgiConfig, DdgiData};
 use chandra::algorithm::rc::{RcConfig, RcData};
 use chandra::algorithm::splat::SplatData;
 use chandra::algorithm::trace::TraceData;
-use chandra::algorithm::{CommandList, CoreData};
 use chandra::scene::Scene;
 use chandra::utils::sample_bounce;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, ValueEnum};
+use keter::graph::CommandTree;
 use keter::graph::profile::Profiler;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
 use keter::prelude::*;
@@ -103,24 +104,6 @@ DDGI lifecycle:
 Problem: DDGI currently blends irradiance into the previous one without tracking the total count, which means it slowly brightens over time.
 */
 
-#[cfg(feature = "trace")]
-const PROFILE_SECTIONS: &[&str] = &[
-    "Compute G-Buffer",
-    "Init Probes",
-    "Build Freelists",
-    "Compute Ray Count",
-    "Compute Ray Offset",
-    "Compute Rays",
-    "Deposit Split",
-    "Trace and Deposit",
-    "DDGI",
-    "Merge",
-    "Trace Cascade -1",
-    "Calculate Irradiance",
-    "Draw",
-    "Secondary",
-];
-
 fn main() {
     let args = Args::parse();
     if args.multibounce && matches!(args.mode, Mode::SparseRc | Mode::Pt) {
@@ -172,7 +155,7 @@ fn main() {
     .view();
     let output = DEVICE.create_tex2d::<Vec4<f32>>(PixelStorage::Float4, args.width, args.height, 1);
 
-    let mut commands = CommandList::default();
+    let mut commands = CommandTree::new();
     commands += core.view.write_host(view);
     commands += core.compute_gbuffer();
     commands.execute_blocking();
@@ -195,8 +178,7 @@ fn main() {
     };
 
     if args.profile {
-        #[cfg(feature = "trace")]
-        profiler.print(PROFILE_SECTIONS, true);
+        profiler.print();
         #[cfg(not(feature = "trace"))]
         println!("Build with `--features trace` for per-pass timings.");
         println!(
@@ -314,58 +296,74 @@ fn render_rc(
         }),
     );
 
-    // TODO: Add 1-frame warmup.
-
     let start = Instant::now();
 
-    let mut commands = CommandList::default();
+    let mut commands = CommandTree::new();
     for tick in 0..=args.frames {
         if tick == 0 || tick == 1 {
+            rc.reset_table(&mut commands.root(), false);
+        }
+
+        {
+            let mut commands = commands.section("Probes");
+            {
+                let mut commands = commands.section("Init");
+                commands += rc.init_probes_base(core);
+                if multibounce {
+                    commands += rc.init_probes_secondary(&trace);
+                }
+                for c in 1..num_cascades {
+                    commands += rc.init_probes(c);
+                }
+            }
+            {
+                let mut commands = commands.section("Lifetime");
+                commands += rc.set_lifetime_base(core);
+                if multibounce {
+                    commands += rc.set_lifetime_secondary(&trace);
+                }
+                for c in 1..num_cascades {
+                    commands += rc.set_lifetime(c);
+                }
+            }
+
             rc.reset_table(&mut commands, false);
-        }
 
-        commands += rc.init_probes_base(core);
-        if multibounce {
-            commands += rc.init_probes_secondary(&trace);
-        }
-        for c in 1..num_cascades {
-            commands += rc.init_probes(c);
-        }
-        commands += rc.set_lifetime_base(core);
-        if multibounce {
-            commands += rc.set_lifetime_secondary(&trace);
-        }
-        for c in 1..num_cascades {
-            commands += rc.set_lifetime(c);
-        }
-
-        rc.reset_table(&mut commands, false);
-
-        if args.mode == Mode::SparseRc {
-            commands += rc.compute_average_position(core);
+            if args.mode == Mode::SparseRc {
+                commands += rc.compute_average_position(core).exclude();
+            }
         }
 
         if split {
-            commands += trace.reset();
+            {
+                let mut commands = commands.section("Trace");
+                commands += trace.reset();
 
-            commands += trace.compute_ray_count_base(core, &rc);
-            for c in 1..num_cascades {
-                commands += trace.compute_ray_count(&rc, c);
+                {
+                    let mut commands = commands.section("Ray Count");
+                    commands += trace.compute_ray_count_base(core, &rc);
+                    for c in 1..num_cascades {
+                        commands += trace.compute_ray_count(&rc, c);
+                    }
+                }
+                {
+                    let mut commands = commands.section("Ray Offset");
+                    for c in (0..num_cascades).rev() {
+                        commands += trace.compute_ray_offset(&rc, c);
+                    }
+                }
+                if multibounce {
+                    commands += trace.compute_secondary_rays(core, &rc, tick, c0_len, true);
+                }
+                commands += trace.compute_rays(
+                    core,
+                    &rc,
+                    tick,
+                    c0_len,
+                    multibounce,
+                    multibounce || cfg!(feature = "denoise"),
+                );
             }
-            for c in (0..num_cascades).rev() {
-                commands += trace.compute_ray_offset(&rc, c);
-            }
-            if multibounce {
-                commands += trace.compute_secondary_rays(core, &rc, tick, c0_len, true);
-            }
-            commands += trace.compute_rays(
-                core,
-                &rc,
-                tick,
-                c0_len,
-                multibounce,
-                multibounce || cfg!(feature = "denoise"),
-            );
 
             let ray_count = if multibounce {
                 commands.execute();
@@ -376,29 +374,36 @@ fn render_rc(
 
             commands += rc.deposit_split(trace.traced_rays.view(..ray_count as usize));
         } else {
+            let mut commands = commands.section("Trace and Deposit");
             for c in 0..num_cascades {
                 commands += rc.trace_deposit(core, c0_len, c, 1, true);
             }
         }
 
-        for c in (0..num_cascades).rev() {
-            commands += rc.merge_cache(c);
+        {
+            let mut commands = commands.section("Merge");
+            for c in (0..num_cascades).rev() {
+                commands += rc.merge_cache(c);
+            }
         }
 
-        commands += splat.reset();
-        if rc.cm1_len > 0.0 {
-            commands += splat.trace_cm1(core, &rc, 4);
-        }
-        if rc.base_angular_resolution == 2 {
-            commands += splat.shade_optimized_8(core, &rc);
-        } else if rc.base_angular_resolution == 4 && rc.cm1_len == 0.0 {
-            commands += splat.calculate_irradiance(&rc);
-            commands += splat.shade_optimized_32(core, &rc);
-        } else {
-            commands += splat
-                .splat_radiance_raw(core, &rc)
-                .dispatch_async([rc.max_probes[0], 32, 1], &1.0_f32, &0_u32, &0_u32)
-                .debug("Draw Splats");
+        {
+            let mut commands = commands.section("Shade");
+            commands += splat.reset();
+            if rc.cm1_len > 0.0 {
+                commands += splat.trace_cm1(core, &rc, 4);
+            }
+            if rc.base_angular_resolution == 2 {
+                commands += splat.shade_optimized_8(core, &rc);
+            } else if rc.base_angular_resolution == 4 && rc.cm1_len == 0.0 {
+                commands += splat.calculate_irradiance(&rc);
+                commands += splat.shade_optimized_32(core, &rc);
+            } else {
+                commands += splat
+                    .splat_radiance_raw(core, &rc)
+                    .dispatch_async([rc.max_probes[0], 32, 1], &1.0_f32, &0_u32, &0_u32)
+                    .name("Draw Splats");
+            }
         }
 
         #[cfg(feature = "denoise")]
@@ -408,7 +413,15 @@ fn render_rc(
 
         commands += draw
             .dispatch_async([args.width, args.height, 1], &view, &args.frames)
-            .debug("Draw");
+            .name("Draw");
+
+        if tick == 0 {
+            // The first frame is a warmup, and should not be profiled.
+            commands.execute_blocking();
+            commands = CommandTree::new().timed(args.profile);
+        } else {
+            commands.finish_frame();
+        }
     }
 
     commands.execute_blocking();
@@ -417,7 +430,7 @@ fn render_rc(
     flush_printer();
 
     if args.profile {
-        profiler.record_frames(commands.timings, args.frames as u64);
+        profiler.record(commands);
         let cache_memory = rc.cache.weighted_fluence.size_bytes()
             + rc.cache.weights.size_bytes()
             + rc.cache.table.memory_size();
@@ -503,8 +516,8 @@ fn render_ddgi(
 
     let relocation = DdgiData::new(ddgi_config(bounds, probe_dims, 128, 0.0, false));
     let draw = ddgi_draw_kernel(core, &relocation, output);
-    let mut commands = CommandList::default();
-    commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
+    let mut commands = CommandTree::new();
+    commands += draw.dispatch_async(size, &view, &tick).name("Draw");
     for _ in 0..args.relocate_probes {
         commands += relocation.trace_rays(core, tick);
         commands += relocation.adjust_probe_offsets();
@@ -525,7 +538,7 @@ fn render_ddgi(
         args.multibounce,
     ));
     let draw = ddgi_draw_kernel(core, &ddgi, output);
-    let mut commands = CommandList::default();
+    let mut commands = CommandTree::new();
     commands += dispatch0(
         track!(|| {
             let probe = dispatch_id();
@@ -534,23 +547,27 @@ fn render_ddgi(
         }),
         probe_dims.into(),
     )
-    .debug("DDGI Copy Probe Offsets");
-    commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
+    .name("Copy Probe Offsets");
+    commands += draw.dispatch_async(size, &view, &tick).name("Draw");
     commands.execute_blocking();
 
     let start = Instant::now();
-    let mut commands = CommandList::default();
+    let mut commands = CommandTree::new().timed(args.profile);
     for _ in 0..args.frames {
-        commands += ddgi.trace_rays(core, tick);
-        commands += ddgi.splat_irradiance();
-        commands += ddgi.splat_distance();
-        commands += ddgi.copy_borders();
-        commands += draw.dispatch_async(size, &view, &tick).debug("Draw");
+        {
+            let mut commands = commands.section("DDGI");
+            commands += ddgi.trace_rays(core, tick);
+            commands += ddgi.splat_irradiance();
+            commands += ddgi.splat_distance();
+            commands += ddgi.copy_borders();
+        }
+        commands += draw.dispatch_async(size, &view, &tick).name("Draw");
+        commands.finish_frame();
         tick += 1;
     }
     commands.execute_blocking();
     let time = start.elapsed();
-    profiler.record(commands.timings);
+    profiler.record(commands);
 
     flush_printer();
 
@@ -602,15 +619,16 @@ fn render_pt(
     );
 
     let start = Instant::now();
-    let mut commands = CommandList::default();
+    let mut commands = CommandTree::new().timed(args.profile);
     for tick in 0..args.frames {
         commands += draw
             .dispatch_async([args.width, args.height, 1], &view, &tick)
-            .debug("Draw");
+            .name("Draw");
+        commands.finish_frame();
     }
     commands.execute_blocking();
     let time = start.elapsed();
-    profiler.record_frames(commands.timings, args.frames as u64);
+    profiler.record(commands);
     flush_printer();
 
     time

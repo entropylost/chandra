@@ -23,16 +23,8 @@ TODOS:
 Split into two caches. Also measure ray divergence and use that to stochastically reduce ray count.
 */
 
-/*
-refactors:
-have the AI copy stuff to render
-create json for scene configuration (so it can be shared easier)
-
-*/
-
 use std::env::args;
 use std::f32::consts::PI;
-use std::ops::Add;
 
 use chandra::algorithm::CoreData;
 use chandra::algorithm::ddgi::{DdgiConfig, DdgiData};
@@ -231,7 +223,7 @@ fn main() {
                 let ray_start_pos = offset_ray(world_pos, normal);
 
                 let added_radiance = Vec4::splat(0.0_f32).var();
-                let num_samples = 128;
+                let num_samples = 16;
                 for i in 0u32..num_samples {
                     let bounce_ray = sample_bounce(
                         normal,

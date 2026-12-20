@@ -6,7 +6,7 @@
         },
         "envmap": "assets/qwantani_dusk_2_4k.exr",
         "envmap_scale": 10.0,
-        "custom_emitters": [[29, [10.0, 8.0, 6.0]]]
+        "custom_emitters": { "29": [10.0, 8.0, 6.0] }
     },
     "rc_config": {
         "base_grid_size": 0.04,

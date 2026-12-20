@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use keter::bindless::{BINDLESS, Tex2dHandle};
@@ -58,7 +59,7 @@ pub struct WorldData {
     #[serde(default)]
     pub sun: Option<SunData>,
     #[serde(default)]
-    pub custom_emitters: Vec<(u32, glam::Vec3)>,
+    pub custom_emitters: HashMap<u32, glam::Vec3>,
 }
 
 #[derive(Debug, Clone, Copy)]

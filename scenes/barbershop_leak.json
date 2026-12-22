@@ -1,0 +1,24 @@
+{
+    "world": {
+        "world": {
+            "path": "../scenes/barbershop_interior2.obj",
+            "scale": 1.0
+        },
+        "envmap": "assets/qwantani_dusk_2_4k.exr",
+        "envmap_scale": 100.0
+    },
+    "rc_config": {
+        "base_grid_size": 0.04,
+        "base_probes": 524288
+    },
+    "ddgi_bounds": [
+        [-6.0, -3.0, -1.0],
+        [15.0, 30.0, 12.81]
+    ],
+    "ddgi_probe_dims": [32, 48, 32],
+    "camera": {
+        "yaw": 7.914136,
+        "pitch": -0.7014522,
+        "pos": [-7.3791738, 1.727106, 0.8898028]
+    }
+}

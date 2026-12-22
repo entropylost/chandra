@@ -8,8 +8,7 @@ use itertools::Itertools;
 use keter::lang::types::vector::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use keter::rtx::{
-    Aabb, Accel, AccelBuildRequest, AccelOption, AccelUsageHint, CommittedHit,
-    Ray, SurfaceHit, TriangleInterpolate,
+    Aabb, Accel, AccelBuildRequest, AccelOption, AccelUsageHint, CommittedHit, Ray, SurfaceHit,
 };
 use tobj::LoadOptions;
 use yesod::shapes::dda;

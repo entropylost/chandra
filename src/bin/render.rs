@@ -219,7 +219,7 @@ fn draw_kernel(
         } else {
             let pixel_index = core.pixel_to_linear(pixel);
             let hit = core.hit.read(pixel_index);
-            let world_pos = core.world.get_position(hit);
+            let world_pos = core.get_world_pos(pixel);
             let surface = Surface {
                 pixel,
                 pixel_index,
@@ -608,7 +608,7 @@ fn render_pt(
                     (r2(tick * num_samples + i) + pcg3df(s.pixel.extend(968)).xy()).fract(),
                 );
 
-                let bounce_hit = core.world.trace_accurate(ray_start_pos, bounce_ray);
+                let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
                 let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
                 *added_radiance += radiance.extend(1.0);
             }

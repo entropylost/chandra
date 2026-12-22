@@ -184,7 +184,8 @@ impl TraceData {
                 );
                 let dir = dir * dir.dot(normal).signum();
 
-                let start = offset_ray(world_pos, normal);
+                // already offsetted
+                let start = world_pos;
                 let hit = core.world.trace_segment(
                     start,
                     dir,
@@ -199,9 +200,10 @@ impl TraceData {
                         if hit.miss() {
                             Hit::invalid().expr()
                         } else {
+                            let hit_data = core.world.get_hit_data(hit, dir);
                             Hit::from_comps_expr(HitComps {
-                                position: core.world.get_position(hit),
-                                normal: core.world.get_normal_flat(hit, dir),
+                                position: hit_data.offset_position,
+                                normal: hit_data.normal,
                                 radiance,
                             })
                         },
@@ -243,7 +245,8 @@ impl TraceData {
                 }
                 let dir = project_line(pcg3df(Vec3::expr(dispatch_id().x, tick, 173)).xy());
                 let dir = dir * dir.dot(normal).signum();
-                let start = offset_ray(world_pos, normal);
+                // already offsetted
+                let start = world_pos;
 
                 let hit = core.world.trace_segment(
                     start,

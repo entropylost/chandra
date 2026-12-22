@@ -16,6 +16,14 @@ use yesod::shapes::dda;
 
 use crate::utils::*;
 
+#[derive(Debug, Clone, Copy, Value)]
+#[repr(C)]
+pub struct HitData {
+    pub position: Vec3<f32>,
+    pub normal: Vec3<f32>,
+    pub offset_position: Vec3<f32>,
+}
+
 pub struct TriangleWorld {
     accel: Accel,
     pub positions: Buffer<[f32; 3]>,
@@ -230,6 +238,7 @@ impl TriangleWorld {
         )
     }
 
+    /*
     // using origin + dir * t causes a lot of error because ☆floating point☆ so this is necessary for figuring out where to start next rays.
     #[tracked]
     pub fn get_position(&self, hit: Expr<SurfaceHit>) -> Expr<Vec3<f32>> {
@@ -244,6 +253,28 @@ impl TriangleWorld {
         //     + hit.bary.y * (positions[2] - positions[0])
         hit.interpolate(positions[0], positions[1], positions[2])
     }
+    */
+    #[tracked]
+    pub fn get_hit_data(&self, hit: Expr<SurfaceHit>, dir: Expr<Vec3<f32>>) -> Expr<HitData> {
+        let offsets = self.offsets.read(hit.inst);
+        let triangle = self.indices.read(offsets[0] + hit.prim);
+        let positions: [_; 3] = std::array::from_fn(|i| {
+            Expr::<Vec3<f32>>::from(self.positions.read(triangle[i as u32] + offsets[1]))
+        });
+        let max_value = Vec3::from_elems_expr(positions.map(|x| x.abs().reduce_max())).reduce_max();
+
+        let dx = positions[1] - positions[0];
+        let dy = positions[2] - positions[0];
+        let position = positions[0] + hit.bary.x * dx + hit.bary.y * dy;
+        let normal = dx.cross(dy).normalize();
+        let normal = -normal.dot(dir).signum() * normal;
+        let offset_position = position + normal * (max_value * (16.0 * f32::EPSILON));
+        HitData::from_comps_expr(HitDataComps {
+            position,
+            normal,
+            offset_position,
+        })
+    }
 
     #[tracked]
     pub fn get_normal_oriented(&self, hit: Expr<SurfaceHit>) -> Expr<Vec3<f32>> {
@@ -257,11 +288,13 @@ impl TriangleWorld {
             .normalize()
     }
 
+    /*
     #[tracked]
     pub fn get_normal_flat(&self, hit: Expr<SurfaceHit>, dir: Expr<Vec3<f32>>) -> Expr<Vec3<f32>> {
         let normal = self.get_normal_oriented(hit);
         -normal.dot(dir).signum() * normal
     }
+    */
 
     /*
     #[tracked]

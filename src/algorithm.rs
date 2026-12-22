@@ -11,7 +11,7 @@ use yesod::camera::View;
 use yesod::device_println;
 use yesod::direction::{DirectionEncoder, EquirectangularEncoder, SphericalEncoder};
 use yesod::rand::pcg3df;
-use yesod::utils::{dispatch0, dispatch1, memo, offset_ray};
+use yesod::utils::{dispatch0, dispatch1, memo};
 
 use crate::algorithm::rc::RcData;
 use crate::cache::{Fluence, Probe, Radiance};
@@ -166,9 +166,10 @@ impl CoreData {
         hit: Expr<Hit>,
         dir: Expr<Vec3<f32>>,
     ) -> Expr<Radiance> {
-        // Callers pass `origin + dir * t`, which is too imprecise to start a shadow ray from.
-        let pos = self.world.get_position(hit);
-        let normal = self.world.get_normal_flat(hit, dir);
+        // this is kinda redundant? if second bouncing the hit data is acquired elsewhere.
+        let hit_data = self.world.get_hit_data(hit, dir);
+        let pos = hit_data.offset_position;
+        let normal = hit_data.normal;
         let radiance = Vec3::splat(0.0_f32).var();
 
         // No sun means no shadow rays are emitted at all.
@@ -177,7 +178,7 @@ impl CoreData {
             if weight > 0.0 {
                 *radiance += self
                     .world
-                    .trace_any(offset_ray(pos, normal), sun.dir.expr())
+                    .trace_any(pos, sun.dir.expr())
                     .select(Vec3::splat_expr(0.0_f32), sun.color.expr())
                     * weight;
             }
@@ -275,10 +276,11 @@ impl CoreData {
                     return;
                 }
                 self.depth.write(pixel, hit.committed_ray_t);
-                let normal = self.world.get_normal_flat(hit, ray_dir);
-                self.normal.write(pixel, SphericalEncoder::encode(normal));
+                let hit_data = self.world.get_hit_data(hit, ray_dir);
+                self.normal
+                    .write(pixel, SphericalEncoder::encode(hit_data.normal));
+                self.world_pos.write(pixel, hit_data.offset_position);
                 self.hit.write(self.pixel_to_linear(pixel), hit);
-                self.world_pos.write(pixel, self.world.get_position(hit));
             }),
             self.screen_dispatch_size(),
         )
@@ -288,6 +290,5 @@ impl CoreData {
 
 pub mod ddgi;
 pub mod rc;
-pub mod ris;
 pub mod splat;
 pub mod trace;

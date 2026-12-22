@@ -234,7 +234,7 @@ fn main() {
                     // );
                     // let bounce_ray = bounce_ray * bounce_ray.dot(normal).signum();
 
-                    let bounce_hit = core.world.trace_accurate(ray_start_pos, bounce_ray);
+                    let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
                     let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
                     *added_radiance += radiance.extend(1.0); // * bounce_ray.dot(normal);
                 }

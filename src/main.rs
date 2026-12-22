@@ -42,7 +42,7 @@ use yesod::camera::{Camera, View};
 use yesod::color::inferno;
 use yesod::printer::global::flush_printer;
 use yesod::rand::{pcg3df, r2};
-use yesod::utils::{dispatch0, offset_ray};
+use yesod::utils::dispatch0;
 use yesod::{device_println, host};
 
 const TARGET_QUALITY_MULTIPLIER: f32 = 10.0;
@@ -220,7 +220,7 @@ fn main() {
                 }*/
                 pcg3df(probe.position.xyz())
             } else if mode == 4 {
-                let ray_start_pos = offset_ray(world_pos, normal);
+                let ray_start_pos = world_pos; // offset_ray(world_pos, normal);
 
                 let added_radiance = Vec4::splat(0.0_f32).var();
                 let num_samples = 16;
@@ -234,7 +234,7 @@ fn main() {
                     // );
                     // let bounce_ray = bounce_ray * bounce_ray.dot(normal).signum();
 
-                    let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
+                    let bounce_hit = core.world.trace_accurate(ray_start_pos, bounce_ray);
                     let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
                     *added_radiance += radiance.extend(1.0); // * bounce_ray.dot(normal);
                 }

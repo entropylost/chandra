@@ -19,7 +19,7 @@ use yesod::agx::agx_tonemap;
 use yesod::camera::{Camera, View};
 use yesod::printer::global::flush_printer;
 use yesod::rand::{pcg3df, r2};
-use yesod::utils::{dispatch0, offset_ray};
+use yesod::utils::dispatch0;
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -599,7 +599,7 @@ fn render_pt(
         core,
         output,
         track!(|s: Surface, tick: Expr<u32>| {
-            let ray_start_pos = offset_ray(s.world_pos, s.normal);
+            let ray_start_pos = s.world_pos;
 
             let added_radiance = Vec4::splat(0.0_f32).var();
             for i in 0_u32.expr()..num_samples.expr() {
@@ -608,7 +608,7 @@ fn render_pt(
                     (r2(tick * num_samples + i) + pcg3df(s.pixel.extend(968)).xy()).fract(),
                 );
 
-                let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
+                let bounce_hit = core.world.trace_accurate(ray_start_pos, bounce_ray);
                 let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
                 *added_radiance += radiance.extend(1.0);
             }

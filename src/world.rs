@@ -8,7 +8,7 @@ use itertools::Itertools;
 use keter::lang::types::vector::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use keter::rtx::{
-    Aabb, Accel, AccelBuildRequest, AccelOption, AccelTraceOptions, AccelUsageHint, CommittedHit,
+    Aabb, Accel, AccelBuildRequest, AccelOption, AccelUsageHint, CommittedHit,
     Ray, SurfaceHit, TriangleInterpolate,
 };
 use tobj::LoadOptions;
@@ -76,7 +76,7 @@ impl TriangleWorld {
                 },
             );
             mesh.build(AccelBuildRequest::ForceBuild);
-            accel.push_mesh(&mesh, Mat4::identity(), 0xFF, true);
+            accel.push_mesh(&mesh, Mat4::identity(), 0xFF, false);
         }
         accel.build(AccelBuildRequest::ForceBuild);
 
@@ -151,7 +151,49 @@ impl TriangleWorld {
         )
     }
 
-    // TODO: Why is the mask 0xFF instead of u32::MAX?
+    #[tracked]
+    pub fn trace_segment_accurate(
+        &self,
+        ray_start: Expr<Vec3<f32>>,
+        ray_dir: Expr<Vec3<f32>>,
+        interval: Expr<Vec2<f32>>,
+    ) -> Expr<SurfaceHit> {
+        let hit = self
+            .accel
+            .traverse(
+                Ray::new_expr(
+                    Expr::<[f32; 3]>::from(ray_start),
+                    interval.x,
+                    Expr::<[f32; 3]>::from(ray_dir),
+                    interval.y,
+                ),
+                Default::default(),
+            )
+            .on_surface_hit(|hit| {
+                let offsets = self.offsets.read(hit.inst);
+                let triangle = self.indices.read(offsets[0] + hit.prim);
+                let positions: [_; 3] = std::array::from_fn(|i| {
+                    Expr::<Vec3<f32>>::from(self.positions.read(triangle[i as u32] + offsets[1]))
+                });
+                let normal = (positions[1] - positions[0])
+                    .cross(positions[2] - positions[0])
+                    .normalize();
+                if ray_dir.dot(normal) < 0.0 {
+                    hit.commit();
+                }
+            })
+            .trace();
+        (*hit).into()
+    }
+    #[tracked]
+    pub fn trace_accurate(
+        &self,
+        ray_start: Expr<Vec3<f32>>,
+        ray_dir: Expr<Vec3<f32>>,
+    ) -> Expr<SurfaceHit> {
+        self.trace_segment_accurate(ray_start, ray_dir, Vec2::expr(0.0, f32::INFINITY))
+    }
+
     #[tracked]
     pub fn trace_segment(
         &self,
@@ -166,10 +208,7 @@ impl TriangleWorld {
                 Expr::<[f32; 3]>::from(ray_dir),
                 interval.y,
             ),
-            AccelTraceOptions {
-                mask: 0xFF.expr(),
-                ..Default::default()
-            },
+            Default::default(),
         )
     }
 
@@ -187,10 +226,7 @@ impl TriangleWorld {
                 Expr::<[f32; 3]>::from(ray_dir),
                 f32::INFINITY,
             ),
-            AccelTraceOptions {
-                mask: 0xFF.expr(),
-                ..Default::default()
-            },
+            Default::default(),
         )
     }
 
@@ -416,10 +452,7 @@ impl VoxelWorld {
                     Expr::<[f32; 3]>::from(ray_dir),
                     interval.y,
                 ),
-                AccelTraceOptions {
-                    mask: 0xFF.expr(),
-                    ..Default::default()
-                },
+                Default::default(),
             )
             .on_procedural_hit(|candidate| {
                 let model = self.rendered_models.read(candidate.inst);

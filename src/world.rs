@@ -267,7 +267,7 @@ impl TriangleWorld {
         let position = positions[0] + hit.bary.x * dx + hit.bary.y * dy;
         let normal = dx.cross(dy).normalize();
         let normal = -normal.dot(dir).signum() * normal;
-        let offset_position = position + normal * (max_value * (16.0 * f32::EPSILON));
+        let offset_position = position + normal * (max_value * (4.0 * f32::EPSILON));
         HitData::from_comps_expr(HitDataComps {
             position,
             normal,

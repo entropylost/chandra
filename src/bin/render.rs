@@ -105,7 +105,7 @@ Problem: DDGI currently blends irradiance into the previous one without tracking
 
 fn main() {
     let args = Args::parse();
-    if args.multibounce && matches!(args.mode, Mode::SparseRc | Mode::Pt) {
+    if args.multibounce && matches!(args.mode, Mode::SparseRc) {
         Args::command()
             .error(
                 ErrorKind::ArgumentConflict,

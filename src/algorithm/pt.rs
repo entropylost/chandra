@@ -1,7 +1,6 @@
 use std::ops::Deref;
 
 use keter::graph::CommandTreeView;
-use yesod::host;
 use yesod::rand::r2;
 use yesod::utils::{dispatch2, dispatch4};
 
@@ -14,6 +13,7 @@ pub struct PtConfig {
     pub samples_per_pixel: u32,
     pub bounce_chunks: u32,
     pub max_bounces: u32,
+    pub min_ray_count: u32,
 }
 impl PtConfig {
     pub fn single_bounce() -> Self {
@@ -21,6 +21,7 @@ impl PtConfig {
             samples_per_pixel: 16,
             bounce_chunks: 1,
             max_bounces: 1,
+            min_ray_count: 0,
         }
     }
 }
@@ -29,7 +30,8 @@ impl Default for PtConfig {
         Self {
             samples_per_pixel: 16,
             bounce_chunks: 4,
-            max_bounces: 16,
+            max_bounces: 64,
+            min_ray_count: 128,
         }
     }
 }
@@ -68,7 +70,7 @@ impl PtData {
                 core.screen_size().y,
                 1,
             ),
-            ray_radiance: DEVICE.create_buffer(num_rays),
+            ray_radiance: DEVICE.create_buffer_from_fn(num_rays, |_| Vec3::splat(f32::NEG_INFINITY)),
             intermediate_rays: std::array::from_fn(|_| DEVICE.create_buffer(num_rays)),
             next_ray: Singleton::new(0),
             config,
@@ -120,7 +122,7 @@ impl PtData {
             commands.execute();
             let num_rays = self.next_ray.read_blocking();
             println!("Bounce {}, {} rays remaining", current_bounce, num_rays);
-            if num_rays == 0 {
+            if num_rays <= self.min_ray_count {
                 return;
             }
             *commands += self.next_ray.write_host(0);
@@ -129,7 +131,7 @@ impl PtData {
                 &(tick * self.max_bounces + current_bounce),
                 &self.intermediate_rays[0],
                 &self.intermediate_rays[1],
-                &(self.max_bounces - current_bounce - 1),
+                &(self.max_bounces - current_bounce),
                 track!(|tick, rays, out_rays, last_bounce| {
                     let index = dispatch_id().x;
                     let ray = rays.read(index).var();
@@ -178,22 +180,18 @@ impl PtData {
             track!(|| {
                 let pixel = dispatch_id().xy();
                 let total_radiance = Vec3::splat(0.0f32).var();
+                let valid_rays = 0_u32.var();
                 for i in 0..self.samples_per_pixel {
                     let index = core.pixel_to_linear(pixel) * self.samples_per_pixel + i;
                     let radiance = self.ray_radiance.read(index);
-                    if !radiance.is_finite().all() {
-                        device_println!(
-                            "Problem at pixel {:?}, sample {}, radiance {:?}",
-                            host!(pixel),
-                            host!(i),
-                            host!(radiance)
-                        );
+                    if radiance.is_finite().all() {
+                        *total_radiance += radiance;
+                        *valid_rays += 1;
                     }
-                    *total_radiance += radiance;
                     self.ray_radiance
                         .write(index, Vec3::splat(f32::NEG_INFINITY));
                 }
-                let total_radiance = total_radiance / self.samples_per_pixel as f32;
+                let total_radiance = total_radiance / valid_rays.cast_f32();
                 self.total_radiance.write(
                     pixel,
                     self.total_radiance.read(pixel) + total_radiance.extend(1.0),

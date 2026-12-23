@@ -3,7 +3,7 @@ use std::ops::Deref;
 use keter::graph::CommandTreeView;
 use yesod::host;
 use yesod::rand::r2;
-use yesod::utils::{dispatch2, dispatch3};
+use yesod::utils::{dispatch2, dispatch4};
 
 use super::*;
 use crate::utils::sample_bounce;
@@ -119,16 +119,18 @@ impl PtData {
         for current_bounce in (0..self.max_bounces).step_by(self.bounce_chunks as usize) {
             commands.execute();
             let num_rays = self.next_ray.read_blocking();
+            println!("Bounce {}, {} rays remaining", current_bounce, num_rays);
             if num_rays == 0 {
                 return;
             }
             *commands += self.next_ray.write_host(0);
-            *commands += dispatch3(
+            *commands += dispatch4(
                 [num_rays, 1, 1],
                 &(tick * self.max_bounces + current_bounce),
                 &self.intermediate_rays[0],
                 &self.intermediate_rays[1],
-                track!(|tick, rays, out_rays| {
+                &(self.max_bounces - current_bounce - 1),
+                track!(|tick, rays, out_rays, last_bounce| {
                     let index = dispatch_id().x;
                     let ray = rays.read(index).var();
                     let terminated = false.var();
@@ -136,7 +138,7 @@ impl PtData {
                         let hit = core.world.trace_accurate(**ray.pos, **ray.dir);
                         *ray.radiance +=
                             ray.transmission * core.get_radiance(None, **ray.dir, hit, true);
-                        if hit.miss() {
+                        if i >= last_bounce || hit.miss() {
                             *terminated = true;
                             break;
                         }

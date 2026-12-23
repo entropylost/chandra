@@ -9,7 +9,6 @@ use chandra::algorithm::rc::{RcConfig, RcData};
 use chandra::algorithm::splat::SplatData;
 use chandra::algorithm::trace::TraceData;
 use chandra::scene::Scene;
-use chandra::utils::sample_bounce;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, ValueEnum};
 use keter::graph::CommandTree;
@@ -19,7 +18,6 @@ use keter::prelude::*;
 use yesod::agx::agx_tonemap;
 use yesod::camera::{Camera, View};
 use yesod::printer::global::flush_printer;
-use yesod::rand::{pcg3df, r2};
 use yesod::utils::dispatch0;
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +73,7 @@ struct Args {
     #[arg(long, default_value_t = 4, help_heading = "DDGI")]
     relocate_probes: u32,
 
-    #[arg(long, default_value_t = 128, help_heading = "PT")]
+    #[arg(long, default_value_t = 16, help_heading = "PT")]
     spp_per_frame: u32,
 
     /// Write linear output even to non-HDR formats.

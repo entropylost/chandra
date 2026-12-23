@@ -76,6 +76,7 @@ impl PtData {
     }
     pub fn init_trace(&self, core: &CoreData, tick: u32) -> Node {
         (
+            self.next_ray.write_host(0),
             dispatch2(
                 [
                     core.screen_size().x,
@@ -99,7 +100,7 @@ impl PtData {
                             .fract(),
                     );
                     rays.write(
-                        index,
+                        self.next_ray.atomic().fetch_add(1),
                         Ray::from_comps_expr(RayComps {
                             origin_pixel_index: index,
                             radiance: Vec3::splat_expr(0.0),
@@ -111,8 +112,6 @@ impl PtData {
                 }),
             )
             .name("Begin"),
-            self.next_ray
-                .write_host(core.num_pixels() * self.samples_per_pixel),
         )
             .into_node()
     }

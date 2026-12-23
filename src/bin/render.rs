@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use chandra::algorithm::CoreData;
 use chandra::algorithm::ddgi::{DdgiConfig, DdgiData};
+use chandra::algorithm::pt::{PtConfig, PtData};
 use chandra::algorithm::rc::{RcConfig, RcData};
 use chandra::algorithm::splat::SplatData;
 use chandra::algorithm::trace::TraceData;
@@ -551,6 +552,7 @@ fn render_ddgi(
     commands += draw.dispatch_async(size, &view, &tick).name("Draw");
     commands.execute_blocking();
 
+    // TODO: Need to discard first frame.
     let start = Instant::now();
     let mut commands = CommandTree::new().timed(args.profile);
     for _ in 0..args.frames {
@@ -585,47 +587,43 @@ fn render_pt(
     output: &Tex2d<Vec4<f32>>,
     profiler: &mut Profiler,
 ) -> Duration {
-    let accum_buf =
-        DEVICE.create_tex2d::<Vec4<f32>>(PixelStorage::Float4, args.width, args.height, 1);
-    accum_buf
-        .copy_from_vec(vec![
-            Vec4::splat(0.0_f32);
-            (args.width * args.height) as usize
-        ])
-        .execute_blocking();
+    let config = if args.multibounce {
+        PtConfig {
+            samples_per_pixel: args.spp_per_frame,
+            ..Default::default()
+        }
+    } else {
+        PtConfig {
+            samples_per_pixel: args.spp_per_frame,
+            ..PtConfig::single_bounce()
+        }
+    };
+    let mut pt = PtData::new(core, config);
 
-    let num_samples = args.spp_per_frame;
     let draw = draw_kernel(
         core,
         output,
-        track!(|s: Surface, tick: Expr<u32>| {
-            let ray_start_pos = s.world_pos;
-
-            let added_radiance = Vec4::splat(0.0_f32).var();
-            for i in 0_u32.expr()..num_samples.expr() {
-                let bounce_ray = sample_bounce(
-                    s.normal,
-                    (r2(tick * num_samples + i) + pcg3df(s.pixel.extend(968)).xy()).fract(),
-                );
-
-                let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
-                let radiance = core.get_radiance(None, bounce_ray, bounce_hit, false);
-                *added_radiance += radiance.extend(1.0);
-            }
-            let value = accum_buf.read(s.pixel) + added_radiance;
-            accum_buf.write(s.pixel, value);
-            value.xyz() / value.w * s.diffuse + s.emission
+        track!(|s: Surface, _tick: Expr<u32>| {
+            pt.get_radiance(s.pixel) * s.diffuse + s.emission
         }),
     );
 
     let start = Instant::now();
     let mut commands = CommandTree::new().timed(args.profile);
     for tick in 0..args.frames {
-        commands += draw
-            .dispatch_async([args.width, args.height, 1], &view, &tick)
-            .name("Draw");
+        {
+            let mut commands = commands.section("PT");
+            commands += pt.init_trace(core, tick);
+            pt.run_trace(&mut commands, core, tick);
+            commands += pt.finish_trace(core);
+        }
         commands.finish_frame();
     }
+
+    commands += draw
+        .dispatch_async([args.width, args.height, 1], &view, &0)
+        .name("Draw");
+
     commands.execute_blocking();
     let time = start.elapsed();
     profiler.record(commands);

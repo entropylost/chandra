@@ -16,7 +16,7 @@ pub struct PtConfig {
     pub max_bounces: u32,
 }
 impl PtConfig {
-    fn single_bounce() -> Self {
+    pub fn single_bounce() -> Self {
         Self {
             samples_per_pixel: 16,
             bounce_chunks: 1,
@@ -47,7 +47,6 @@ pub struct Ray {
 pub struct PtData {
     total_radiance: Tex2d<Vec4<f32>>,
     ray_radiance: Buffer<Radiance>,
-    // todo: actually need two ping-pong buffers.
     intermediate_rays: [Buffer<Ray>; 2],
     next_ray: Singleton<u32>,
     config: PtConfig,
@@ -117,7 +116,7 @@ impl PtData {
         )
             .into_node()
     }
-    pub fn run_trace(&self, commands: &mut CommandTreeView, core: &CoreData, tick: u32) {
+    pub fn run_trace(&mut self, commands: &mut CommandTreeView, core: &CoreData, tick: u32) {
         for current_bounce in (0..self.max_bounces).step_by(self.bounce_chunks as usize) {
             commands.execute();
             let num_rays = self.next_ray.read_blocking();
@@ -167,6 +166,8 @@ impl PtData {
                 }),
             )
             .name(format!("Bounce {}", current_bounce));
+            let [x, y] = &mut self.intermediate_rays;
+            std::mem::swap(x, y);
         }
     }
     pub fn finish_trace(&self, core: &CoreData) -> Node {

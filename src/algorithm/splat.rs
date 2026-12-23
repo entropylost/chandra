@@ -58,6 +58,7 @@ impl SplatData {
     }
     pub fn calculate_irradiance(&self, rc: &RcData) -> Node {
         dispatch0(
+            [rc.max_probes[0], 32, 1],
             track!(|| {
                 set_block_size([1, 32, 1]);
                 assert!(rc.increased_base_resolution);
@@ -134,7 +135,6 @@ impl SplatData {
                     }
                 }
             }),
-            [rc.max_probes[0], 32, 1],
         )
         .name("Calculate Irradiance")
     }
@@ -159,6 +159,7 @@ impl SplatData {
     // TODO: Can weigh which LOD to interpolate from based on quality.
     pub fn shade_optimized_32(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
+            [core.screen_size().x, core.screen_size().y, 8],
             track!(|| {
                 set_block_size([4, 1, 8]);
                 let pixel = dispatch_id().xy();
@@ -207,12 +208,12 @@ impl SplatData {
                     self.radiance.write(pixel_index, result);
                 }
             }),
-            [core.screen_size().x, core.screen_size().y, 8],
         )
         .name("Draw Splats (32 dirs)")
     }
     pub fn shade_optimized_8(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
+            [core.screen_size().x, core.screen_size().y, 8],
             track!(|| {
                 set_block_size([4, 1, 8]);
                 assert!(rc.increased_base_resolution);
@@ -313,7 +314,6 @@ impl SplatData {
                     self.radiance.write(pixel_index, result);
                 }
             }),
-            [core.screen_size().x, core.screen_size().y, 8],
         )
         .name("Draw Splats (8 dirs)")
     }
@@ -325,6 +325,7 @@ impl SplatData {
     }
     pub fn trace_cm1(&self, core: &CoreData, rc: &RcData, num_samples: u32) -> Node {
         dispatch0(
+            core.screen_dispatch_size(),
             track!(|| {
                 set_block_size([8, 8, 1]);
                 let pixel = dispatch_id().xy();
@@ -364,7 +365,6 @@ impl SplatData {
                 self.cm1_shadow_mask
                     .write(core.pixel_to_linear(pixel), shadow_mask);
             }),
-            core.screen_dispatch_size(),
         )
         .name("Trace Cascade -1")
     }
@@ -572,11 +572,11 @@ impl SplatData {
 
     pub fn reset(&self) -> Node {
         dispatch0(
+            [self.radiance.len() as u32, 1, 1],
             track!(|| {
                 self.radiance.write(dispatch_id().x, Vec4::splat(0.0_f32));
                 self.depth.write(dispatch_id().x, f32::INFINITY);
             }),
-            [self.radiance.len() as u32, 1, 1],
         )
         .name("Reset Radiance Buffer")
     }

@@ -72,7 +72,8 @@ pub struct CoreData {
     pub world: World,
     pub view: Singleton<View>,
     pub depth: Tex2dHandle<f32>,
-    pub world_pos: Tex2d<Vec3<f32>>,
+    pub world_pos_original: Tex2d<Vec3<f32>>,
+    pub world_pos_offset: Tex2d<Vec3<f32>>,
     pub normal: Tex2d<Vec2<f32>>,
     pub hit: Buffer<Hit>,
 
@@ -140,7 +141,18 @@ impl CoreData {
             world,
             view: Singleton::new_uninit(),
             depth,
-            world_pos: DEVICE.create_tex2d::<Vec3<f32>>(PixelStorage::Float4, width, height, 1),
+            world_pos_original: DEVICE.create_tex2d::<Vec3<f32>>(
+                PixelStorage::Float4,
+                width,
+                height,
+                1,
+            ),
+            world_pos_offset: DEVICE.create_tex2d::<Vec3<f32>>(
+                PixelStorage::Float4,
+                width,
+                height,
+                1,
+            ),
             normal: DEVICE.create_tex2d::<Vec2<f32>>(PixelStorage::Short2, width, height, 1),
             hit: DEVICE.create_buffer::<Hit>(width as usize * height as usize),
             sun,
@@ -162,9 +174,9 @@ impl CoreData {
     pub fn get_emission(
         &self,
         rc: Option<&RcData>,
-        _pos: Expr<Vec3<f32>>,
-        hit: Expr<Hit>,
         dir: Expr<Vec3<f32>>,
+        hit: Expr<Hit>,
+        accurate: bool,
     ) -> Expr<Radiance> {
         // this is kinda redundant? if second bouncing the hit data is acquired elsewhere.
         let hit_data = self.world.get_hit_data(hit, dir);
@@ -176,11 +188,20 @@ impl CoreData {
         if let Some(sun) = self.sun {
             let weight = normal.dot(sun.dir);
             if weight > 0.0 {
-                *radiance += self
-                    .world
-                    .trace_any(pos, sun.dir.expr())
-                    .select(Vec3::splat_expr(0.0_f32), sun.color.expr())
-                    * weight;
+                if accurate {
+                    *radiance += self
+                        .world
+                        .trace_accurate(pos, sun.dir.expr())
+                        .valid()
+                        .select(Vec3::splat_expr(0.0_f32), sun.color.expr())
+                        * weight;
+                } else {
+                    *radiance += self
+                        .world
+                        .trace_any(pos, sun.dir.expr())
+                        .select(Vec3::splat_expr(0.0_f32), sun.color.expr())
+                        * weight;
+                }
             }
         }
         if let Some(rc) = rc {
@@ -193,21 +214,20 @@ impl CoreData {
             }
         }
 
-        let output = radiance * self.world.get_diffuse(hit);
-        output
+        radiance * self.world.get_diffuse(hit)
     }
     #[tracked]
     pub fn get_radiance(
         &self,
         rc: Option<&RcData>,
-        start: Expr<Vec3<f32>>,
         dir: Expr<Vec3<f32>>,
         hit: Expr<Hit>,
+        accurate: bool,
     ) -> Expr<Radiance> {
         if hit.miss() {
             self.get_environment(dir)
         } else {
-            self.get_emission(rc, start + dir * hit.committed_ray_t, hit, dir)
+            self.get_emission(rc, dir, hit, accurate)
         }
     }
     #[tracked]
@@ -219,7 +239,6 @@ impl CoreData {
     pub fn get_fluence(
         &self,
         rc: Option<&RcData>,
-        start: Expr<Vec3<f32>>,
         dir: Expr<Vec3<f32>>,
         hit: Expr<Hit>,
         infinite: Expr<bool>,
@@ -231,13 +250,20 @@ impl CoreData {
                 Vec3::splat_expr(0.0_f32).extend(1.0)
             }
         } else {
-            self.get_emission(rc, start + dir * hit.committed_ray_t, hit, dir)
-                .extend(0.0)
+            self.get_emission(rc, dir, hit, false).extend(0.0)
         }
     }
     #[tracked]
     pub fn get_world_pos(&self, pixel: Expr<Vec2<u32>>) -> Expr<Vec3<f32>> {
-        let output = self.world_pos.read(pixel);
+        let output = self.world_pos_offset.read(pixel);
+        if !output.x.is_finite() {
+            return;
+        }
+        output
+    }
+    #[tracked]
+    pub fn get_world_pos_accurate(&self, pixel: Expr<Vec2<u32>>) -> Expr<Vec3<f32>> {
+        let output = self.world_pos_original.read(pixel);
         if !output.x.is_finite() {
             return;
         }
@@ -263,6 +289,7 @@ impl CoreData {
     }
     pub fn compute_gbuffer(&self) -> Node {
         dispatch0(
+            self.screen_dispatch_size(),
             track!(|| {
                 set_block_size([8, 8, 1]);
                 let pixel = dispatch_id().xy();
@@ -271,24 +298,29 @@ impl CoreData {
 
                 let hit = self.world.trace(view.pos, ray_dir);
                 if hit.miss() {
+                    // TODO: Use infinity instead of being braindead.
                     self.depth.write(pixel, 0.0);
-                    self.world_pos.write(pixel, Vec3::splat(f32::INFINITY));
+                    self.world_pos_original
+                        .write(pixel, Vec3::splat(f32::INFINITY));
+                    self.world_pos_offset
+                        .write(pixel, Vec3::splat(f32::INFINITY));
                     return;
                 }
                 self.depth.write(pixel, hit.committed_ray_t);
                 let hit_data = self.world.get_hit_data(hit, ray_dir);
                 self.normal
                     .write(pixel, SphericalEncoder::encode(hit_data.normal));
-                self.world_pos.write(pixel, hit_data.offset_position);
+                self.world_pos_original.write(pixel, hit_data.position);
+                self.world_pos_offset.write(pixel, hit_data.offset_position);
                 self.hit.write(self.pixel_to_linear(pixel), hit);
             }),
-            self.screen_dispatch_size(),
         )
         .name("Compute G-Buffer")
     }
 }
 
 pub mod ddgi;
+pub mod pt;
 pub mod rc;
 pub mod splat;
 pub mod trace;

@@ -176,19 +176,20 @@ impl DdgiData {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         }
     }
-    fn dispatch0<T: Fn()>(&self, x: T, size: [u32; 3]) -> Command<'static, 'static> {
+    fn dispatch0<T: Fn()>(&self, size: [u32; 3], x: T) -> Command<'static, 'static> {
         memo(self.id, || DEVICE.create_kernel_async::<fn()>(&x)).dispatch_async(size)
     }
     fn dispatch1<S0: KernelArg + AsKernelArg<Output = S0> + 'static, T: Fn(S0::Parameter)>(
         &self,
-        x: T,
         size: [u32; 3],
-        arg0: S0,
+        arg0: &S0,
+        x: T,
     ) -> Command<'static, 'static> {
-        memo(self.id, || DEVICE.create_kernel_async::<fn(S0)>(&x)).dispatch_async(size, &arg0)
+        memo(self.id, || DEVICE.create_kernel_async::<fn(S0)>(&x)).dispatch_async(size, arg0)
     }
     pub fn draw_probes(&self, core: &CoreData, target: &Tex2d<Vec4<f32>>) -> Node {
         self.dispatch0(
+            self.probe_dims.into(),
             track!(|| {
                 let probe = dispatch_id();
                 let probe_pos =
@@ -208,7 +209,6 @@ impl DdgiData {
                     target.write(pixel, Vec4::new(1.0, 0.0, 0.0, 1.0));
                 });
             }),
-            self.probe_dims.into(),
         )
         .name("Draw Probes")
     }
@@ -318,19 +318,21 @@ impl DdgiData {
     }
     fn update_probes_used(&self) -> Node {
         self.dispatch0(
+            self.probe_dims.into(),
             track!(|| {
                 if self.probe_requested.read(dispatch_id()) {
                     self.probe_used.write(dispatch_id(), true);
                     self.probe_requested.write(dispatch_id(), false);
                 }
             }),
-            self.probe_dims.into(),
         )
         .name("Update Probes Used")
     }
     pub fn trace_rays(&self, core: &CoreData, tick: u32) -> Node {
         let trace = self
             .dispatch1(
+                [self.num_probes(), self.rays_per_probe, 1],
+                &tick,
                 track!(|tick| {
                     let probe_index = dispatch_id().x;
                     if !self
@@ -364,7 +366,7 @@ impl DdgiData {
                             Vec3::splat_expr(0.0)
                         } else {
                             let hit_pos = origin + dir * hit.committed_ray_t;
-                            let emission = core.get_emission(None, hit_pos, hit, dir);
+                            let emission = core.get_emission(None, dir, hit, false);
                             if self.multibounce {
                                 emission
                                     + self.query_irradiance(hit_pos, normal, -dir)
@@ -388,14 +390,17 @@ impl DdgiData {
                     self.ray_data
                         .write(probe_index * self.rays_per_probe + ray_index, ray);
                 }),
-                [self.num_probes(), self.rays_per_probe, 1],
-                tick,
             )
             .name("Trace Rays");
         (self.update_probes_used(), trace).into_node()
     }
     pub fn splat_irradiance(&self) -> Node {
         self.dispatch0(
+            [
+                self.num_probes(),
+                self.irradiance_resolution,
+                self.irradiance_resolution,
+            ],
             track!(|| {
                 set_block_size([1, 8, 8]);
                 let probe_index = dispatch_id().x;
@@ -424,16 +429,16 @@ impl DdgiData {
                 let irradiance = irradiance.lerp(previous_irradiance, self.hysteresis);
                 self.irradiance.write(texture_index, irradiance);
             }),
-            [
-                self.num_probes(),
-                self.irradiance_resolution,
-                self.irradiance_resolution,
-            ],
         )
         .name("Splat Irradiance")
     }
     pub fn splat_distance(&self) -> Node {
         self.dispatch0(
+            [
+                self.num_probes(),
+                self.distance_resolution,
+                self.distance_resolution,
+            ],
             track!(|| {
                 set_block_size([1, 8, 8]);
                 let probe_index = dispatch_id().x;
@@ -464,33 +469,29 @@ impl DdgiData {
                 let distance = distance.lerp(previous_distance, self.hysteresis);
                 self.distance.write(texture_index, distance);
             }),
-            [
-                self.num_probes(),
-                self.distance_resolution,
-                self.distance_resolution,
-            ],
         )
         .name("Splat Distance")
     }
     pub fn copy_borders(&self) -> Node {
         (
             self.dispatch0(
+                [self.num_probes(), self.irradiance_resolution, 4],
                 track!(|| {
                     set_block_size([1, 8, 4]);
                     self.copy_borders_raw(false);
                 }),
-                [self.num_probes(), self.irradiance_resolution, 4],
             )
             .name("Irradiance"),
             self.dispatch0(
+                [self.num_probes(), self.distance_resolution, 4],
                 track!(|| {
                     set_block_size([1, 16, 4]);
                     self.copy_borders_raw(true);
                 }),
-                [self.num_probes(), self.distance_resolution, 4],
             )
             .name("Distance"),
             self.dispatch0(
+                [self.num_probes(), 4, 1],
                 track!(|| {
                     set_block_size([8, 4, 1]);
                     let probe_index = dispatch_id().x;
@@ -520,7 +521,6 @@ impl DdgiData {
                         value,
                     );
                 }),
-                [self.num_probes(), 4, 1],
             )
             .name("Corners"),
         )
@@ -571,6 +571,7 @@ impl DdgiData {
     #[tracked]
     pub fn adjust_probe_offsets(&self) -> Node {
         self.dispatch0(
+            [self.num_probes(), 1, 1],
             track!(|| {
                 let backface_count = 0_u32.var();
                 let closest_backface_dir = Vec3::splat(0.0_f32).var();
@@ -633,12 +634,12 @@ impl DdgiData {
                     );
                 }
             }),
-            [self.num_probes(), 1, 1],
         )
         .name("Adjust Probe Offsets")
     }
     pub fn calc_probes_used(&self) -> u32 {
         DEVICE.default_stream().scope().submit([self.dispatch0(
+            self.probe_dims.into(),
             track!(|| {
                 if self.probe_used.read(dispatch_id()) || self.probe_requested.read(dispatch_id()) {
                     self.num_probes_used.atomic().fetch_add(1);
@@ -646,7 +647,6 @@ impl DdgiData {
                 self.probe_used.write(dispatch_id(), false);
                 self.probe_requested.write(dispatch_id(), false);
             }),
-            self.probe_dims.into(),
         )]);
         let res = self.num_probes_used.read_blocking();
         self.num_probes_used.write_host(0).execute_blocking();

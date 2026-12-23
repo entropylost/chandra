@@ -227,7 +227,7 @@ fn draw_kernel(
                 world_pos,
                 normal: core.read_normal(pixel),
                 diffuse: core.world.get_diffuse(hit),
-                emission: core.get_emission(None, world_pos, hit, ray_dir),
+                emission: core.get_emission(None, ray_dir, hit, false),
             };
             shade(surface, tick)
         };
@@ -540,12 +540,12 @@ fn render_ddgi(
     let draw = ddgi_draw_kernel(core, &ddgi, output);
     let mut commands = CommandTree::new();
     commands += dispatch0(
+        probe_dims.into(),
         track!(|| {
             let probe = dispatch_id();
             ddgi.probe_offsets
                 .write(probe, relocation.probe_offsets.read(probe));
         }),
-        probe_dims.into(),
     )
     .name("Copy Probe Offsets");
     commands += draw.dispatch_async(size, &view, &tick).name("Draw");
@@ -609,7 +609,7 @@ fn render_pt(
                 );
 
                 let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
-                let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
+                let radiance = core.get_radiance(None, bounce_ray, bounce_hit, false);
                 *added_radiance += radiance.extend(1.0);
             }
             let value = accum_buf.read(s.pixel) + added_radiance;
@@ -641,12 +641,12 @@ fn save_image(args: &Args, output: &Tex2d<Vec4<f32>>) {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exr"));
     if !hdr && !args.no_tonemap {
         dispatch0(
+            [args.width, args.height, 1],
             track!(|| {
                 let pixel = dispatch_id().xy();
                 let color = agx_tonemap(output.read(pixel).xyz(), None);
                 output.write(pixel, color.extend(1.0));
             }),
-            [args.width, args.height, 1],
         )
         .execute_blocking();
     }

@@ -59,6 +59,7 @@ impl TraceData {
     }
     pub fn compute_ray_count_base(&self, core: &CoreData, rc: &RcData) -> Node {
         dispatch0(
+            core.screen_dispatch_size(),
             track!(|| {
                 set_block_size([8, 8, 1]);
                 let world_pos = core.get_world_pos(dispatch_id().xy());
@@ -78,12 +79,13 @@ impl TraceData {
                     .atomic_ref(node.index)
                     .fetch_add(1_u32.expr());
             }),
-            core.screen_dispatch_size(),
         )
         .name("Cascade 0")
     }
     pub fn compute_ray_count(&self, rc: &RcData, cascade: u32) -> Node {
         dispatch1(
+            [rc.cache.max_probes_at_cascade(cascade - 1), 1, 1],
+            &(cascade - 1),
             track!(|cascade| {
                 let node = rc.cache.get_occupied(cascade, dispatch_id().x);
                 if node.invalid() {
@@ -96,14 +98,13 @@ impl TraceData {
                     .atomic_ref(next.index)
                     .fetch_add(self.ray_count.read(node.index));
             }),
-            [rc.cache.max_probes_at_cascade(cascade - 1), 1, 1],
-            cascade - 1,
         )
         .name(format!("Cascade {cascade}"))
     }
     pub fn compute_ray_offset(&self, rc: &RcData, cascade: u32) -> Node {
         if cascade == rc.last_cascade() {
             dispatch0(
+                [rc.cache.max_probes_at_cascade(cascade), 1, 1],
                 track!(|| {
                     let node = rc.cache.get_occupied(cascade.expr(), dispatch_id().x);
                     if node.invalid() {
@@ -117,10 +118,11 @@ impl TraceData {
                             .fetch_add(num_rays),
                     );
                 }),
-                [rc.cache.max_probes_at_cascade(cascade), 1, 1],
             )
         } else {
             dispatch1(
+                [rc.cache.max_probes_at_cascade(cascade + 1), 1, 1],
+                &(cascade + 1),
                 track!(|cascade| {
                     let node = rc.cache.get_occupied(cascade, dispatch_id().x);
                     if node.invalid() {
@@ -144,8 +146,6 @@ impl TraceData {
                         *offset += counts.read(i);
                     }
                 }),
-                [rc.cache.max_probes_at_cascade(cascade + 1), 1, 1],
-                cascade + 1,
             )
         }
         .name(format!("Cascade {cascade}"))
@@ -192,7 +192,7 @@ impl TraceData {
                     Vec2::expr(rc.cm1_len * rc.cache.spacing(lod, 0), f32::INFINITY),
                 );
 
-                let radiance = core.get_radiance(multibounce.then_some(rc), start, dir, hit);
+                let radiance = core.get_radiance(multibounce.then_some(rc), dir, hit, false);
 
                 if write_hit {
                     self.traced_hits.write(
@@ -254,7 +254,7 @@ impl TraceData {
                     Vec2::expr(rc.cm1_len * rc.cache.spacing(lod, 0), f32::INFINITY),
                 );
 
-                let radiance = core.get_radiance(multibounce.then_some(rc), start, dir, hit);
+                let radiance = core.get_radiance(multibounce.then_some(rc), dir, hit, false);
 
                 self.compute_deposit_ray(rc, world_pos, lod, dir, radiance, hit, c0_len);
             }))
@@ -306,25 +306,25 @@ impl TraceData {
     pub fn reset(&self) -> Node {
         (
             dispatch0(
+                [self.ray_count.len() as u32, 1, 1],
                 track!(|| {
                     self.ray_count.write(dispatch_id().x, 0_u32);
                 }),
-                [self.ray_count.len() as u32, 1, 1],
             )
             .name("Node Ray Count"),
             dispatch0(
+                [self.base_ray_index.len() as u32, 1, 1],
                 track!(|| {
                     self.base_ray_index.write(dispatch_id().x, 0_u32);
                 }),
-                [self.base_ray_index.len() as u32, 1, 1],
             )
             .name("Base Ray Offsets"),
             dispatch0(
+                [1, 1, 1],
                 track!(|| {
                     self.next_traced_ray.write(0_u32);
                     self.next_max_cascade_ray_direction.write(0_u32);
                 }),
-                [1, 1, 1],
             )
             .name("Next Traced Ray"),
         )

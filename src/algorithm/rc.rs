@@ -386,8 +386,7 @@ impl RcData {
                     let hit =
                         core.world
                             .trace_segment(world_pos, dir, Vec2::expr(start_len, end_len));
-                    *fluence +=
-                        core.get_fluence(None, world_pos, dir, hit, cascade == self.last_cascade());
+                    *fluence += core.get_fluence(None, dir, hit, cascade == self.last_cascade());
                 }
 
                 self.cache.deposit_once(
@@ -413,6 +412,7 @@ impl RcData {
     #[tracked]
     pub fn deposit_split(&self, rays: BufferView<Ray>) -> Node {
         dispatch0(
+            [rays.len() as u32, 1, 1],
             track!(|| {
                 let ray = rays.read(dispatch_id().x);
 
@@ -468,7 +468,6 @@ impl RcData {
                     }
                 }
             }),
-            [rays.len() as u32, 1, 1],
         )
         .name("Deposit Split")
     }
@@ -480,12 +479,12 @@ impl RcData {
 
         let table = &self.cache.table;
         let clear_entries = dispatch0(
+            [table.entries.len() as u32, 1, 1],
             track!(|| {
                 table
                     .entries
                     .write(dispatch_id().x, crate::table::Entry::EMPTY);
             }),
-            [table.entries.len() as u32, 1, 1],
         );
         commands += (
             table
@@ -531,23 +530,21 @@ impl RcData {
     }
 
     pub fn init_probes_base(&self, core: &CoreData) -> Node {
-        dispatch0(
-            || {
-                set_block_size([8, 8, 1]);
-                let world_pos = core.get_world_pos(dispatch_id().xy());
+        dispatch0(core.screen_dispatch_size(), || {
+            set_block_size([8, 8, 1]);
+            let world_pos = core.get_world_pos(dispatch_id().xy());
 
-                self.cache.iter_lods(world_pos, |lod, _, _| {
-                    let probe = self.cache.quantize(world_pos, lod, 0.expr());
-                    // We do not run `set_lifetime` here, as probes that exist in previous frames do not get re-inserted here.
-                    self.cache.insert(probe, |_| {});
-                });
-            },
-            core.screen_dispatch_size(),
-        )
+            self.cache.iter_lods(world_pos, |lod, _, _| {
+                let probe = self.cache.quantize(world_pos, lod, 0.expr());
+                // We do not run `set_lifetime` here, as probes that exist in previous frames do not get re-inserted here.
+                self.cache.insert(probe, |_| {});
+            });
+        })
         .name("Cascade 0")
     }
     pub fn init_probes_secondary(&self, trace: &TraceData) -> Node {
         dispatch0(
+            [trace.traced_hits.len() as u32, 1, 1],
             track!(|| {
                 let hit = trace.traced_hits.read(dispatch_id().x);
                 if !hit.valid() {
@@ -559,12 +556,13 @@ impl RcData {
                 let probe = self.cache.quantize(world_pos, lod, 0.expr());
                 self.cache.insert(probe, |_| {});
             }),
-            [trace.traced_hits.len() as u32, 1, 1],
         )
         .name("Cascade 0 (Secondary)")
     }
     pub fn init_probes(&self, cascade: u32) -> Node {
         dispatch1(
+            [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
+            &(cascade - 1),
             track!(|cascade| {
                 let index = dispatch_id().x + self.cache.get_index_offset(cascade);
                 let key = self.cache.table.data_key.read(index);
@@ -575,8 +573,6 @@ impl RcData {
                 let probe = probe.next_nearest();
                 self.cache.insert(probe, |_| {});
             }),
-            [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
-            cascade - 1,
         )
         .name(format!("Cascade {cascade}"))
     }
@@ -619,6 +615,8 @@ impl RcData {
     }
     pub fn set_lifetime(&self, cascade: u32) -> Node {
         dispatch1(
+            [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
+            &(cascade - 1),
             track!(|cascade| {
                 let index = dispatch_id().x + self.cache.get_index_offset(cascade);
                 let key = self.cache.table.data_key.read(index);
@@ -632,22 +630,25 @@ impl RcData {
                     .atomic_ref(next.index)
                     .fetch_max(self.probe_lifetime.read(node.index));
             }),
-            [self.cache.max_probes_at_cascade(cascade - 1), 1, 1],
-            cascade - 1,
         )
         .name(format!("Cascade {cascade}"))
     }
     pub fn compute_average_position(&self, core: &CoreData) -> Node {
         (
             dispatch0(
+                [self.average_position.len() as u32, 1, 1],
                 track!(|| {
                     self.average_position
                         .write(dispatch_id().x, AveragePosition::default());
                 }),
-                [self.average_position.len() as u32, 1, 1],
             )
             .name("Reset"),
             dispatch0(
+                [
+                    core.screen_size().x,
+                    core.screen_size().y,
+                    self.num_cascades,
+                ],
                 track!(|| {
                     set_block_size([8, 8, 1]);
                     let pixel = dispatch_id().xy();
@@ -663,11 +664,6 @@ impl RcData {
                             .add_sample(world_pos);
                     });
                 }),
-                [
-                    core.screen_size().x,
-                    core.screen_size().y,
-                    self.num_cascades,
-                ],
             )
             .name("Compute"),
         )

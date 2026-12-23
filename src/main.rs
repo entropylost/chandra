@@ -135,7 +135,7 @@ fn main() {
 
             let pixel_index = core.pixel_to_linear(pixel);
             let hit = core.hit.read(pixel_index);
-            let emission = core.get_emission(None, world_pos, hit, ray_dir);
+            let emission = core.get_emission(None, ray_dir, hit, false);
             let diffuse = core.world.get_diffuse(hit);
 
             let color = if mode == 0 {
@@ -235,7 +235,7 @@ fn main() {
                     // let bounce_ray = bounce_ray * bounce_ray.dot(normal).signum();
 
                     let bounce_hit = core.world.trace(ray_start_pos, bounce_ray);
-                    let radiance = core.get_radiance(None, ray_start_pos, bounce_ray, bounce_hit);
+                    let radiance = core.get_radiance(None, bounce_ray, bounce_hit, true);
                     *added_radiance += radiance.extend(1.0); // * bounce_ray.dot(normal);
                 }
                 let value = accum_buf.read(pixel) + added_radiance;
@@ -489,11 +489,11 @@ fn main() {
 
         if camera_updated {
             commands += dispatch0(
+                [accum_buf.width(), accum_buf.height(), 1],
                 track!(|| {
                     let pixel = dispatch_id().xy();
                     accum_buf.write(pixel, Vec4::splat_expr(0.0_f32));
                 }),
-                [accum_buf.width(), accum_buf.height(), 1],
             )
             .name("Reset Accumulation");
         }

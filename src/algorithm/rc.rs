@@ -14,6 +14,8 @@ use super::*;
 use crate::algorithm::trace::TraceData;
 use crate::cache::{Fluence, HashCache, LoadedNode, ProbeComps, Radiance};
 
+pub type Encoder = SphericalEncoder;
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(default)]
 pub struct RcConfig {
@@ -452,17 +454,18 @@ impl RcData {
                     };
                     self.cache.deposit(offset, fluence);*/
 
-                    // self.probe_quality.atomic_ref(node.index).fetch_add(1.0);
-                    // add the first value at a time. apparently this isn't automatically optimized?
+                    self.probe_quality.atomic_ref(node.index).fetch_add(1.0);
+                    // can't do the obvious way apparently because the break gets optimized to outside of the loop???
                     loop {
                         let index = warp_read_first_active_lane(node.index);
-                        if node.index == index {
-                            let count = warp_active_count_bits(true);
-                            if warp_is_first_active_lane() {
-                                self.probe_quality
-                                    .atomic_ref(index)
-                                    .fetch_add(count.cast_f32());
-                            }
+                        let same = node.index == index;
+                        let count = warp_active_count_bits(same);
+                        if warp_is_first_active_lane() {
+                            self.probe_quality
+                                .atomic_ref(index)
+                                .fetch_add(count.cast_f32());
+                        }
+                        if same {
                             break;
                         }
                     }

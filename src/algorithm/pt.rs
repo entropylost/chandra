@@ -14,6 +14,7 @@ pub struct PtConfig {
     pub bounce_chunks: u32,
     pub max_bounces: u32,
     pub min_ray_count: u32,
+    pub accurate: bool,
 }
 impl PtConfig {
     pub fn single_bounce() -> Self {
@@ -22,6 +23,7 @@ impl PtConfig {
             bounce_chunks: 1,
             max_bounces: 1,
             min_ray_count: 0,
+            accurate: false,
         }
     }
 }
@@ -32,6 +34,7 @@ impl Default for PtConfig {
             bounce_chunks: 4,
             max_bounces: 64,
             min_ray_count: 128,
+            accurate: false,
         }
     }
 }
@@ -70,7 +73,8 @@ impl PtData {
                 core.screen_size().y,
                 1,
             ),
-            ray_radiance: DEVICE.create_buffer_from_fn(num_rays, |_| Vec3::splat(f32::NEG_INFINITY)),
+            ray_radiance: DEVICE
+                .create_buffer_from_fn(num_rays, |_| Vec3::splat(f32::NEG_INFINITY)),
             intermediate_rays: std::array::from_fn(|_| DEVICE.create_buffer(num_rays)),
             next_ray: Singleton::new(0),
             config,
@@ -92,7 +96,11 @@ impl PtData {
                     let pixel = dispatch_id().xy();
 
                     let normal = core.read_normal(pixel);
-                    let pos = core.get_world_pos_accurate(pixel);
+                    let pos = if self.accurate {
+                        core.get_world_pos_accurate(pixel)
+                    } else {
+                        core.get_world_pos(pixel)
+                    };
 
                     let i = dispatch_id().z;
                     let index = core.pixel_to_linear(pixel) * self.samples_per_pixel + i;
@@ -131,13 +139,17 @@ impl PtData {
                 &(tick * self.max_bounces + current_bounce),
                 &self.intermediate_rays[0],
                 &self.intermediate_rays[1],
-                &(self.max_bounces - current_bounce),
+                &(self.max_bounces - current_bounce - 1),
                 track!(|tick, rays, out_rays, last_bounce| {
                     let index = dispatch_id().x;
                     let ray = rays.read(index).var();
                     let terminated = false.var();
                     for i in 0..self.bounce_chunks {
-                        let hit = core.world.trace_accurate(**ray.pos, **ray.dir);
+                        let hit = if self.accurate {
+                            core.world.trace_accurate(**ray.pos, **ray.dir)
+                        } else {
+                            core.world.trace(**ray.pos, **ray.dir)
+                        };
                         *ray.radiance +=
                             ray.transmission * core.get_radiance(None, **ray.dir, hit, true);
                         if i >= last_bounce || hit.miss() {
@@ -149,14 +161,18 @@ impl PtData {
                         // russian roulette
                         let keep_prob = diffuse.reduce_max();
                         let rng = pcg3df(Vec3::expr(index, tick + i, 372));
-                        if rng.z > keep_prob {
+                        if rng.x > keep_prob {
                             *terminated = true;
                             break;
                         }
                         *ray.transmission *= diffuse / keep_prob;
 
                         let hit_data = core.world.get_hit_data(hit, **ray.dir);
-                        *ray.pos = hit_data.position;
+                        *ray.pos = if self.accurate {
+                            hit_data.position
+                        } else {
+                            hit_data.offset_position
+                        };
                         *ray.dir = sample_bounce(hit_data.normal, rng.yz());
                     }
                     if terminated {

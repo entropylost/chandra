@@ -364,12 +364,8 @@ fn render_rc(
                 );
             }
 
-            let ray_count = if multibounce {
-                commands.execute();
-                trace.next_traced_ray.read_blocking()
-            } else {
-                core.screen_size().x * core.screen_size().y
-            };
+            commands.execute();
+            let ray_count = trace.next_traced_ray.read_blocking();
 
             commands += rc.deposit_split(trace.traced_rays.view(..ray_count as usize));
         } else {

@@ -4,10 +4,11 @@ use keter::graph::Node;
 use keter::lang::types::vector::{Vec2, Vec3, Vec4};
 use keter::prelude::*;
 use yesod::camera::View;
-use yesod::direction::{DirectionEncoder, SphericalEncoder};
+use yesod::direction::DirectionEncoder;
 use yesod::interpolate::{Bilinear, Trilinear, TrilinearComps};
 use yesod::utils::{FetchAddVector, decode_morton2_16, encode_morton2_16, next_float_down_pos_2};
 
+use crate::algorithm::rc::Encoder;
 use crate::table::{HashTable, INVALID_KEY, Key};
 use crate::utils::{corner_to_index, index_to_corner};
 
@@ -38,7 +39,6 @@ fn decode_position(pos: Expr<Key>) -> Expr<Vec4<u32>> {
     result
 }
 
-pub type Encoder = SphericalEncoder;
 pub const INDEX_SCALING: Vec2<u32> = Vec2::new(2, 1);
 
 #[repr(C)]

@@ -2,7 +2,7 @@ use yesod::direction::project_line;
 use yesod::rand::{pcg3df, r2};
 
 use super::*;
-use crate::algorithm::rc::{Ray, RayComps, RcData};
+use crate::algorithm::rc::{Encoder, Ray, RayComps, RcData};
 use crate::cache::LoadedNode;
 
 #[repr(C)]
@@ -299,7 +299,7 @@ impl TraceData {
             radiance,
             base_probe: probe,
             cascade,
-            dir: SphericalEncoder::encode(dir),
+            dir: Encoder::encode(dir),
         });
         self.traced_rays.write(ray_index, ray);
     }

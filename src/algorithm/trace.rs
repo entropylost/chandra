@@ -228,7 +228,9 @@ impl TraceData {
     ) -> Node {
         memo(multibounce, || {
             DEVICE.create_kernel::<fn(u32, f32)>(&track!(|tick, c0_len| {
-                let hit = self.traced_hits.read(dispatch_id().x);
+                let hit = self
+                    .traced_hits
+                    .read(dispatch_id().x * rc.secondary_ray_fraction);
                 if !hit.valid() {
                     return;
                 }
@@ -259,7 +261,15 @@ impl TraceData {
                 self.compute_deposit_ray(rc, world_pos, lod, dir, radiance, hit, c0_len);
             }))
         })
-        .dispatch_async([self.traced_hits.len() as u32, 1, 1], &tick, &c0_len)
+        .dispatch_async(
+            [
+                self.traced_hits.len() as u32 / rc.secondary_ray_fraction,
+                1,
+                1,
+            ],
+            &tick,
+            &c0_len,
+        )
         .name("Compute Secondary Rays")
     }
     #[tracked]

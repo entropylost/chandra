@@ -6,10 +6,10 @@ use keter::prelude::*;
 use yesod::camera::View;
 use yesod::direction::DirectionEncoder;
 use yesod::interpolate::{Bilinear, Trilinear, TrilinearComps};
-use yesod::utils::{FetchAddVector, decode_morton2_16, encode_morton2_16, next_float_down_pos_2};
+use yesod::utils::{decode_morton2_16, encode_morton2_16, next_float_down_pos_2, FetchAddVector};
 
 use crate::algorithm::rc::Encoder;
-use crate::table::{HashTable, INVALID_KEY, Key};
+use crate::table::{HashTable, Key, INVALID_KEY};
 use crate::utils::{corner_to_index, index_to_corner};
 
 const NUM_BITS: Key = 18;
@@ -494,7 +494,10 @@ impl HashCache {
             }
         }
 
-        let output = fluence / total_weight;
-        output
+        if total_weight == 0.0 {
+            fluence / total_weight
+        } else {
+            Vec4::expr(0.0, 0.0, 0.0, 1.0)
+        }
     }
 }

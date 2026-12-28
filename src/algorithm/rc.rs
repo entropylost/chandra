@@ -31,6 +31,8 @@ pub struct RcConfig {
     pub min_direction_weight: f32,
     pub max_lifetime: u32,
     pub secondary_lifetime: u32,
+    // amount of rays that do a second bounce (inverted)
+    pub secondary_ray_fraction: u32,
     pub merge_nearest: bool,
     pub increased_base_resolution: bool,
     pub terminate_deposit: bool,
@@ -54,6 +56,7 @@ impl Default for RcConfig {
             min_direction_weight: 2.0,
             max_lifetime: 1,
             secondary_lifetime: 10,
+            secondary_ray_fraction: 4,
             merge_nearest: false,
             increased_base_resolution: true,
             terminate_deposit: true,

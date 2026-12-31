@@ -326,7 +326,10 @@ fn main() {
         } * rt.frame_time();
         let camera_updated = camera.apply_movement(&rt.keys_down, rot_speed, move_speed);
         if rt.key_pressed(KeyCode::KeyP) {
-            println!("Camera: {camera:?}");
+            println!(
+                "{}",
+                serde_json::to_string(&chandra::scene::Camera::from(camera)).unwrap()
+            );
         }
         if rt.key_pressed(KeyCode::KeyM) {
             mode = (mode + 1) % 9;

@@ -13,7 +13,8 @@
     },
     "rc_config": {
         "base_grid_size": 0.1,
-        "base_probes": 524288
+        "base_probes": 524288,
+        "quality_decay": 0.9
     },
     "ddgi_bounds": [
         [-6.0, -3.0, -1.0],

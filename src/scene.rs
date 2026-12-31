@@ -1,15 +1,24 @@
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::algorithm::WorldData;
 use crate::algorithm::rc::RcConfig;
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 pub struct Camera {
     pub yaw: f32,
     pub pitch: f32,
     pub pos: glam::Vec3,
+}
+impl From<yesod::camera::Camera> for Camera {
+    fn from(value: yesod::camera::Camera) -> Self {
+        Self {
+            yaw: value.yaw,
+            pitch: value.pitch,
+            pos: value.pos,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
